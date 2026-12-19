@@ -1,0 +1,12 @@
+# screenshots from tools/screenshot.js
+shots/
+
+# node, only needed for the tools
+node_modules/
+package-lock.json
+
+# editors and desktops
+.vscode/
+.idea/
+*~
+.DS_Store

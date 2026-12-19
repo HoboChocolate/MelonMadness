@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Melon Madness - a fruit-themed match-3 board game.">
+<title>Melon Madness</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="hud">
+    <div class="stat"><span class="label">Score</span><span id="score" class="value">0</span></div>
+    <div class="stat"><span class="label">Level</span><span id="level" class="value">1</span></div>
+    <div class="stat"><span class="label">Squares</span><span id="gold" class="value">64</span></div>
+    <button id="sound" class="icon-btn" type="button" aria-label="Toggle sound">&#9834;</button>
+  </header>
+
+  <div id="timerbar" aria-hidden="true"><div id="timerfill"></div></div>
+
+  <div id="stage">
+    <canvas id="board" width="720" height="720" aria-label="Melon Madness game board"></canvas>
+    <div id="overlay">
+      <div class="panel">
+        <h1 id="ov-title">Melon Madness</h1>
+        <p id="ov-body"></p>
+        <button id="ov-btn" class="btn" type="button">Play</button>
+        <button id="ov-btn2" class="btn ghost hidden" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <footer id="foot">
+    <span id="tip">Match 3 fruit to turn the squares under them to gold. Clear every square to finish the level.</span>
+    <span id="best"></span>
+  </footer>
+
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/fruit.js"></script>
+<script src="js/board.js"></script>
+<script src="js/game.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
