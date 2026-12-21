@@ -1,9 +1,73 @@
-/* Melon Madness - sound effects, synthesised with the Web Audio API.
- * No audio files, so nothing to download and nothing to license. */
+/* Melon Madness - sound.
+ *
+ * Everything is synthesised with the Web Audio API: no audio files, nothing
+ * to download, nothing to license. AudioBus owns the one audio context and
+ * splits it into two channels so the music and the sound effects can be
+ * turned off independently. */
 
-var Sfx = (function () {
+var AudioBus = (function () {
   var actx = null;
   var master = null;
+  var sfxGain = null;
+  var musicGain = null;
+  var verb = null;          // a cheap delay-based warmth, shared by both
+
+  function build() {
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return false;
+
+    actx = new Ctor();
+    master = actx.createGain();
+    master.gain.value = 0.55;
+    master.connect(actx.destination);
+
+    // A short feedback delay through a lowpass: not a real reverb, but it
+    // takes the hard edge off and makes the room feel like a room.
+    var delay = actx.createDelay(0.5);
+    delay.delayTime.value = 0.11;
+    var feedback = actx.createGain();
+    feedback.gain.value = 0.32;
+    var damp = actx.createBiquadFilter();
+    damp.type = 'lowpass';
+    damp.frequency.value = 2200;
+    var wet = actx.createGain();
+    wet.gain.value = 0.3;
+    delay.connect(damp);
+    damp.connect(feedback);
+    feedback.connect(delay);
+    damp.connect(wet);
+    wet.connect(master);
+    verb = delay;
+
+    sfxGain = actx.createGain();
+    sfxGain.gain.value = 1;
+    sfxGain.connect(master);
+    sfxGain.connect(verb);
+
+    musicGain = actx.createGain();
+    musicGain.gain.value = 0.85;
+    musicGain.connect(master);
+    musicGain.connect(verb);
+    return true;
+  }
+
+  return {
+    /* Browsers only allow audio after the player has touched something, so
+       every entry point calls this first. */
+    ready: function () {
+      if (!actx && !build()) return false;
+      if (actx.state === 'suspended') actx.resume();
+      return true;
+    },
+    ctx: function () { return actx; },
+    sfx: function () { return sfxGain; },
+    music: function () { return musicGain; },
+    now: function () { return actx ? actx.currentTime : 0; }
+  };
+})();
+
+
+var Sfx = (function () {
   var enabled = true;
 
   try {
@@ -12,22 +76,13 @@ var Sfx = (function () {
   } catch (e) { /* storage blocked - stay with the default */ }
 
   function ready() {
-    if (!enabled) return false;
-    var Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return false;
-    if (!actx) {
-      actx = new Ctor();
-      master = actx.createGain();
-      master.gain.value = 0.5;
-      master.connect(actx.destination);
-    }
-    if (actx.state === 'suspended') actx.resume();
-    return true;
+    return enabled && AudioBus.ready();
   }
 
   /* One short note. slideTo bends the pitch over the life of the note. */
   function tone(freq, dur, type, vol, slideTo, delay) {
     if (!ready()) return;
+    var actx = AudioBus.ctx();
     var t0 = actx.currentTime + (delay || 0);
     var osc = actx.createOscillator();
     var gain = actx.createGain();
@@ -38,13 +93,14 @@ var Sfx = (function () {
     gain.gain.exponentialRampToValueAtTime(vol || 0.12, t0 + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(gain);
-    gain.connect(master);
+    gain.connect(AudioBus.sfx());
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   }
 
   function noise(dur, vol) {
     if (!ready()) return;
+    var actx = AudioBus.ctx();
     var frames = Math.floor(actx.sampleRate * dur);
     var buf = actx.createBuffer(1, frames, actx.sampleRate);
     var data = buf.getChannelData(0);
@@ -56,19 +112,19 @@ var Sfx = (function () {
     gain.gain.value = vol || 0.08;
     src.buffer = buf;
     src.connect(gain);
-    gain.connect(master);
+    gain.connect(AudioBus.sfx());
     src.start();
   }
 
   var lastLand = 0;
 
   return {
-    unlock: function () { ready(); },
+    unlock: function () { AudioBus.ready(); },
     isOn: function () { return enabled; },
     toggle: function () {
       enabled = !enabled;
       try { localStorage.setItem(CONFIG.storage.sound, enabled ? '1' : '0'); } catch (e) {}
-      if (enabled) { ready(); tone(660, 0.09, 'triangle', 0.1); }
+      if (enabled) { AudioBus.ready(); tone(660, 0.09, 'triangle', 0.1); }
       return enabled;
     },
 
@@ -95,6 +151,32 @@ var Sfx = (function () {
     },
 
     shuffle: function () { tone(300, 0.3, 'sine', 0.08, 700); },
+
+    /* Clock running down */
+    warning: function () {
+      tone(660, 0.14, 'triangle', 0.1);
+      tone(560, 0.18, 'triangle', 0.1, null, 0.16);
+    },
+
+    tick: function () { tone(1200, 0.05, 'square', 0.05); },
+
+    /* A charged fruit is created */
+    charge: function () {
+      tone(700, 0.18, 'triangle', 0.09, 1400);
+      tone(1050, 0.22, 'sine', 0.06, null, 0.08);
+    },
+
+    /* A charged fruit goes off */
+    power: function () {
+      tone(180, 0.3, 'sawtooth', 0.1, 900);
+      noise(0.22, 0.09);
+      [784, 1046, 1318].forEach(function (f, i) {
+        tone(f, 0.2, 'triangle', 0.09, null, 0.05 + i * 0.05);
+      });
+    },
+
+    pause: function () { tone(440, 0.12, 'sine', 0.08, 330); },
+    resume: function () { tone(330, 0.12, 'sine', 0.08, 520); },
 
     win: function () {
       [523, 659, 784, 1046].forEach(function (f, i) {

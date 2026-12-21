@@ -16,13 +16,29 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: radial-gradient(circle at 50% 0%, var(--bg-1), var(--bg-2) 70%);
   color: var(--cream);
   font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
   overscroll-behavior: none;
 }
 
-body { display: flex; justify-content: center; }
+/* The painting (tools/paint-background.py) sits on the page itself; the
+   body carries a scrim over it so the board and the HUD stay readable
+   whatever is going on behind them. */
+html {
+  background: var(--bg-2) url("../img/dock.jpg") center center / cover no-repeat;
+}
+
+body {
+  display: flex;
+  justify-content: center;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 14, 22, 0.62) 0%,
+    rgba(10, 14, 22, 0.34) 32%,
+    rgba(10, 14, 22, 0.46) 62%,
+    rgba(8, 11, 18, 0.78) 100%
+  );
+}
 
 #app {
   width: 100%;
@@ -41,6 +57,7 @@ body { display: flex; justify-content: center; }
   align-items: center;
   gap: 8px;
   padding: 10px 12px 8px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
 }
 
 .stat { display: flex; flex-direction: column; line-height: 1.1; flex: 1; }
@@ -68,28 +85,92 @@ body { display: flex; justify-content: center; }
   cursor: pointer;
 }
 .icon-btn.off { opacity: 0.4; text-decoration: line-through; }
+.icon-btn.wide {
+  width: auto;
+  min-width: 62px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
 
 /* ---------- timer ---------- */
+/* The clock is the thing players missed entirely in the first build, so it
+   gets its own row, a number you can read across the room, and colour that
+   changes as it runs down. */
+
+#timerow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 2px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(246, 239, 221, 0.12);
+}
+
+#timelabel {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.65;
+  flex: 0 0 auto;
+}
+
+#timevalue {
+  flex: 0 0 auto;
+  min-width: 2.9em;
+  font-size: clamp(21px, 6.4vw, 30px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--cream);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
 
 #timerbar {
-  height: 10px;
-  margin: 0 12px;
+  flex: 1 1 auto;
+  height: 14px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.55);
   overflow: hidden;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
 }
+
 #timerfill {
   height: 100%;
   width: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--leaf), var(--gold));
-  transition: width 120ms linear, background 400ms linear;
+  transition: width 140ms linear, background 500ms linear;
 }
-#timerfill.warn { background: linear-gradient(90deg, #e0893a, var(--melon)); }
-#timerfill.danger { background: linear-gradient(90deg, var(--melon), #ff2d55); animation: pulse 0.6s infinite alternate; }
 
-@keyframes pulse { from { opacity: 0.55; } to { opacity: 1; } }
+/* under CONFIG.warnAt seconds */
+#timerow.warn { border-color: rgba(224, 137, 58, 0.5); }
+#timerow.warn #timevalue { color: #ffb55e; }
+#timerow.warn #timerfill { background: linear-gradient(90deg, #e0893a, #ffb55e); }
+
+/* under CONFIG.panicAt seconds */
+#timerow.danger {
+  border-color: rgba(255, 70, 90, 0.75);
+  background: rgba(70, 8, 16, 0.6);
+  animation: breathe 1s infinite alternate;
+}
+#timerow.danger #timevalue { color: #ff6b7a; }
+#timerow.danger #timerfill { background: linear-gradient(90deg, #ff2d55, var(--melon)); }
+
+/* free play: no countdown, just a clock counting up */
+#timerow.free #timerfill { display: none; }
+#timerow.free #timerbar { background: none; box-shadow: none; }
+#timerow.free #timelabel { color: var(--leaf); opacity: 1; }
+
+@keyframes breathe {
+  from { box-shadow: 0 0 0 rgba(255, 45, 85, 0); }
+  to   { box-shadow: 0 0 16px rgba(255, 45, 85, 0.55); }
+}
 
 /* ---------- board ---------- */
 
@@ -105,15 +186,22 @@ body { display: flex; justify-content: center; }
 
 #board {
   display: block;
+  transition: filter 240ms ease;
   width: 100%;
   max-width: min(100%, 72vh);
   height: auto;
   aspect-ratio: 1 / 1;
   border-radius: 14px;
   touch-action: none;
-  background: var(--wood);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(0, 0, 0, 0.35);
+  background: rgba(30, 20, 13, 0.3);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7),
+              0 0 0 3px rgba(0, 0, 0, 0.4),
+              0 0 0 4px rgba(242, 193, 78, 0.18);
 }
+
+/* The board goes soft behind the pause panel and the title screen, so the
+   panel is clearly the thing to look at. */
+#board.blurred { filter: blur(9px) saturate(0.8) brightness(0.62); }
 
 /* ---------- overlay ---------- */
 
@@ -128,6 +216,97 @@ body { display: flex; justify-content: center; }
   backdrop-filter: blur(3px);
 }
 #overlay.hidden { display: none; }
+
+/* ---------- panel extras: players, scores, toggles ---------- */
+
+#ov-extra:empty { display: none; }
+#ov-extra { margin: 0 0 14px; }
+
+.prow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.pwho { font-size: 14px; opacity: 0.85; }
+.pwho b { color: var(--gold); }
+
+.mini {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 239, 221, 0.3);
+  background: rgba(246, 239, 221, 0.07);
+  color: var(--cream);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mini:active { transform: translateY(1px); }
+.mini.on { border-color: rgba(242, 193, 78, 0.6); color: var(--gold); }
+.mini.off { opacity: 0.5; }
+.mini.danger { border-color: rgba(232, 83, 106, 0.5); color: #ff9aa6; }
+
+.scores {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 12px;
+  font-size: 14px;
+}
+.scores caption {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  padding-bottom: 6px;
+}
+.scores th {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  font-weight: 600;
+  text-align: right;
+  padding: 2px 6px;
+}
+.scores th:first-child, .scores td:first-child { text-align: left; }
+.scores td {
+  padding: 4px 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid rgba(246, 239, 221, 0.1);
+}
+.scores tr.me td { color: var(--gold); font-weight: 700; }
+.scores td.dim { opacity: 0.4; }
+
+.pname {
+  width: 100%;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 239, 221, 0.3);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--cream);
+  font: inherit;
+  font-size: 16px;
+}
+
+.plist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.plist .mini {
+  width: 100%;
+  text-align: left;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+.plist .mini.current { border-color: var(--gold); color: var(--gold); }
 
 .panel {
   background: var(--panel);
@@ -145,7 +324,7 @@ body { display: flex; justify-content: center; }
   letter-spacing: 0.01em;
 }
 .panel p {
-  margin: 0 0 18px;
+  margin: 0 0 14px;
   font-size: 15px;
   line-height: 1.5;
   opacity: 0.9;
@@ -174,9 +353,101 @@ body { display: flex; justify-content: center; }
 }
 .hidden { display: none; }
 
+/* ---------- panel extras: players, scores, toggles ---------- */
+
+#ov-extra:empty { display: none; }
+#ov-extra { margin: 0 0 14px; }
+
+.prow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.pwho { font-size: 14px; opacity: 0.85; }
+.pwho b { color: var(--gold); }
+
+.mini {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 239, 221, 0.3);
+  background: rgba(246, 239, 221, 0.07);
+  color: var(--cream);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mini:active { transform: translateY(1px); }
+.mini.on { border-color: rgba(242, 193, 78, 0.6); color: var(--gold); }
+.mini.off { opacity: 0.5; }
+.mini.danger { border-color: rgba(232, 83, 106, 0.5); color: #ff9aa6; }
+
+.scores {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 12px;
+  font-size: 14px;
+}
+.scores caption {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  padding-bottom: 6px;
+}
+.scores th {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  font-weight: 600;
+  text-align: right;
+  padding: 2px 6px;
+}
+.scores th:first-child, .scores td:first-child { text-align: left; }
+.scores td {
+  padding: 4px 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid rgba(246, 239, 221, 0.1);
+}
+.scores tr.me td { color: var(--gold); font-weight: 700; }
+.scores td.dim { opacity: 0.4; }
+
+.pname {
+  width: 100%;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 239, 221, 0.3);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--cream);
+  font: inherit;
+  font-size: 16px;
+}
+
+.plist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.plist .mini {
+  width: 100%;
+  text-align: left;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+.plist .mini.current { border-color: var(--gold); color: var(--gold); }
+
 /* ---------- footer ---------- */
 
 #foot {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
   display: flex;
   justify-content: space-between;
   gap: 10px;

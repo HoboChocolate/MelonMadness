@@ -18,12 +18,24 @@ var CONFIG = {
     bonus4: 150,
     bonus5: 400,
     cascadeStep: 0.5, // each extra cascade adds 50% to the run
-    timeBonus: 10     // points per second left when a level is cleared
+    timeBonus: 10,    // points per second left when a timed level is cleared
+    freeClear: 400,   // flat bonus for clearing a level in free play
+    powerFired: 250   // for setting off a charged fruit
   },
+
+  // Seconds left when the clock starts shouting. The first is a colour
+  // change and a word on the board, the second adds a tick every second.
+  warnAt: 45,
+  panicAt: 15,
 
   storage: {
     best: 'melonmadness.best',
-    sound: 'melonmadness.sound'
+    bestFree: 'melonmadness.best.free',
+    sound: 'melonmadness.sound',
+    music: 'melonmadness.music',
+    mode: 'melonmadness.mode',
+    players: 'melonmadness.players',
+    player: 'melonmadness.player'
   }
 };
 
@@ -47,7 +59,7 @@ var FRUITS = [
  * can never be finished. tools/check-levels.js enforces this.
  * time: null means "work it out from how many squares the level has". */
 var LEVELS = [
-  { name: 'Fruit Stand',   fruits: 5, time: 95, pattern: [
+  { name: 'Fruit Stand',   fruits: 5, time: 135, pattern: [
     '########',
     '########',
     '########',
@@ -57,7 +69,7 @@ var LEVELS = [
     '########',
     '########'
   ]},
-  { name: 'Clipped Crate', fruits: 5, time: 95, pattern: [
+  { name: 'Clipped Crate', fruits: 5, time: 135, pattern: [
     '.######.',
     '########',
     '########',
@@ -67,7 +79,7 @@ var LEVELS = [
     '########',
     '.######.'
   ]},
-  { name: 'Orchard Cross', fruits: 6, time: 115, pattern: [
+  { name: 'Orchard Cross', fruits: 6, time: 160, pattern: [
     '..####..',
     '..####..',
     '########',
@@ -77,7 +89,7 @@ var LEVELS = [
     '..####..',
     '..####..'
   ]},
-  { name: 'Melon Seed',    fruits: 6, time: 100, pattern: [
+  { name: 'Melon Seed',    fruits: 6, time: 140, pattern: [
     '...##...',
     '..####..',
     '.######.',
@@ -87,7 +99,7 @@ var LEVELS = [
     '..####..',
     '...##...'
   ]},
-  { name: 'Juice Glass',   fruits: 6, time: 95, pattern: [
+  { name: 'Juice Glass',   fruits: 6, time: 135, pattern: [
     '..####..',
     '.######.',
     '########',
@@ -97,7 +109,7 @@ var LEVELS = [
     '.######.',
     '..####..'
   ]},
-  { name: 'Fruit Bowl',    fruits: 7, time: 135, pattern: [
+  { name: 'Fruit Bowl',    fruits: 7, time: 190, pattern: [
     '########',
     '########',
     '##....##',
@@ -107,7 +119,7 @@ var LEVELS = [
     '########',
     '########'
   ]},
-  { name: 'Fruit Crate',   fruits: 6, time: 180, pattern: [
+  { name: 'Fruit Crate',   fruits: 6, time: 250, pattern: [
     '########',
     '########',
     '########',
@@ -117,7 +129,7 @@ var LEVELS = [
     '########',
     '########'
   ]},
-  { name: 'Market Steps',  fruits: 6, time: 105, pattern: [
+  { name: 'Market Steps',  fruits: 6, time: 145, pattern: [
     '#####...',
     '#####...',
     '#####...',
@@ -127,7 +139,7 @@ var LEVELS = [
     '...#####',
     '...#####'
   ]},
-  { name: 'Double Door',   fruits: 6, time: 150, pattern: [
+  { name: 'Double Door',   fruits: 6, time: 210, pattern: [
     '########',
     '########',
     '###..###',
@@ -137,7 +149,7 @@ var LEVELS = [
     '########',
     '########'
   ]},
-  { name: 'Market Day',    fruits: 7, time: 140, pattern: [
+  { name: 'Market Day',    fruits: 7, time: 195, pattern: [
     '########',
     '########',
     '########',
@@ -150,10 +162,10 @@ var LEVELS = [
 ];
 
 /* Clocks come from tools/check-levels.js: it plays each level a number of
- * times picking a sensible move each turn, and each clock is set to roughly
- * three and a half times the median solve, so an attentive player has room
- * and a careless one does not. Levels past the handcrafted set reuse a shape
- * with a tighter clock and, later on, one more kind of fruit. */
+ * times picking a sensible move each turn. Each clock is set to roughly five
+ * times the median solve - enough room to think, still short enough to feel
+ * the pressure. Free play ignores them entirely. Levels past the handcrafted
+ * set reuse a shape with a tighter clock and, later on, one more fruit. */
 function getLevel(n) {
   if (n < LEVELS.length) {
     return LEVELS[n];
@@ -163,7 +175,7 @@ function getLevel(n) {
   return {
     name: base.name + ' ' + roman(lap + 1),
     fruits: Math.min(FRUITS.length, (base.fruits || 6) + (lap > 1 ? 1 : 0)),
-    time: Math.max(75, Math.round(levelTime(base) * Math.pow(0.92, lap))),
+    time: Math.max(105, Math.round(levelTime(base) * Math.pow(0.92, lap))),
     pattern: base.pattern
   };
 }

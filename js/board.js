@@ -77,7 +77,12 @@ Board.prototype.randomType = function () {
 };
 
 Board.prototype.makeTile = function (type) {
-  return { type: type, c: 0, r: 0, dx: 0, dy: 0, sdx: 0, sdy: 0, vy: 0, state: 'idle', t: 0, pop: 0 };
+  return {
+    type: type, c: 0, r: 0,
+    dx: 0, dy: 0, sdx: 0, sdy: 0, vy: 0,
+    state: 'idle', t: 0, pop: 0,
+    power: null        // null, 'line' (clears its row and column) or 'kind'
+  };                   // ('kind' clears every fruit of its type)
 };
 
 /* True if dropping `type` at (c, r) would finish a run with squares
@@ -272,6 +277,27 @@ Board.prototype.splash = function (run) {
       add(c - 1, r - 1); add(c + 1, r - 1); add(c - 1, r + 1); add(c + 1, r + 1);
     }
   });
+  return out;
+};
+
+/* Every square in this square's row and column that currently holds fruit.
+ * What a charged fruit takes out when it goes off. */
+Board.prototype.lineCells = function (index) {
+  var c = index % this.cols;
+  var r = Math.floor(index / this.cols);
+  var out = [];
+  var i;
+  for (i = 0; i < this.cols; i++) if (this.get(i, r)) out.push(this.idx(i, r));
+  for (i = 0; i < this.rows; i++) if (this.get(c, i)) out.push(this.idx(c, i));
+  return out;
+};
+
+/* Every square holding fruit of one kind. What a golden melon takes out. */
+Board.prototype.cellsOfType = function (type) {
+  var out = [];
+  for (var i = 0; i < this.tiles.length; i++) {
+    if (this.tiles[i] && this.tiles[i].type === type) out.push(i);
+  }
   return out;
 };
 

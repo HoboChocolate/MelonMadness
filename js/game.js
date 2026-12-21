@@ -9,8 +9,10 @@ var Game = (function () {
 
   var board = null;
   var levelIndex = 0, level = null;
-  var score = 0, best = 0;
-  var clock = 0, clockMax = 0;
+  var score = 0;
+  var clock = 0, clockMax = 0, elapsed = 0;
+  var mode = 'timed';                 // 'timed' or 'free'
+  var warnedWarn = false, warnedPanic = false, lastTick = -1;
 
   var state = 'menu';     // menu | playing | won | lost
   var phase = 'idle';     // idle | swap | clear | fall | shuffle
@@ -18,11 +20,13 @@ var Game = (function () {
   var cascade = 0;
 
   var selected = null;    // index of the held fruit
+  var lastSwap = [];      // the two squares the player last swapped, by choice
   var cursor = { c: 0, r: 0 };
   var pending = null;     // { a, b, reversed } swap in progress
   var clearing = null;    // match result waiting to pop
 
   var idleTime = 0, hint = null, keyboardMode = false;
+  var nowMs = 0;
   var particles = [], popups = [], toast = null;
 
   /* ---------------------------------------------------------- helpers */
@@ -47,16 +51,17 @@ var Game = (function () {
     return Math.abs(ac - bc) + Math.abs(ar - br) === 1;
   }
 
-  function loadBest() {
-    try { best = parseInt(localStorage.getItem(CONFIG.storage.best) || '0', 10) || 0; }
-    catch (e) { best = 0; }
+  function clockText(seconds) {
+    var whole = Math.max(0, Math.ceil(seconds));
+    var mins = Math.floor(whole / 60);
+    var secs = whole % 60;
+    return mins + ':' + (secs < 10 ? '0' : '') + secs;
   }
 
-  function saveBest() {
-    if (score <= best) return;
-    best = score;
-    try { localStorage.setItem(CONFIG.storage.best, String(best)); } catch (e) {}
-  }
+  /* Scores belong to whoever is playing; Players keeps them, split by mode. */
+  function currentBest() { return Players.best(mode); }
+
+  function saveBest() { Players.record(mode, score, levelIndex + 1); }
 
   /* ---------------------------------------------------------- layout */
 
@@ -68,6 +73,7 @@ var Game = (function () {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     cell = css / CONFIG.cols;
     pad = cell * 0.08;
+    FruitArt.clearCache();   // sprites are painted for one size only
   }
 
   /* ---------------------------------------------------------- level flow */
@@ -78,6 +84,10 @@ var Game = (function () {
     board = new Board(level);
     clockMax = levelTime(level);
     clock = clockMax;
+    elapsed = 0;
+    warnedWarn = false;
+    warnedPanic = false;
+    lastTick = -1;
     selected = null;
     pending = null;
     clearing = null;
@@ -99,21 +109,30 @@ var Game = (function () {
     ui.setScore(score);
     ui.setLevel(levelIndex + 1, level ? level.name : '');
     ui.setSquares(board ? board.squaresLeft() : 0);
-    ui.setTime(clock, clockMax);
-    ui.setBest(best);
+    ui.setTime(mode === 'free' ? elapsed : clock, clockMax, mode);
+    ui.setBest(currentBest(), mode);
+    ui.setMode(mode);
+    ui.setPlayer(Players.currentName());
   }
 
   function win() {
     state = 'won';
     phase = 'idle';
-    var bonus = Math.floor(clock) * CONFIG.score.timeBonus;
+    var bonus, line;
+    if (mode === 'free') {
+      bonus = CONFIG.score.freeClear;
+      line = 'Cleared in ' + clockText(elapsed) + '.\nBonus: ' + bonus + ' points';
+    } else {
+      bonus = Math.floor(clock) * CONFIG.score.timeBonus;
+      line = 'With ' + clockText(clock) + ' to spare.\nTime bonus: ' + bonus + ' points';
+    }
     score += bonus;
     saveBest();
     refreshHud();
     Sfx.win();
     ui.showOverlay(
       'Level ' + (levelIndex + 1) + ' cleared',
-      'Every square is gold.\nTime bonus: ' + bonus + ' points\nScore: ' + score,
+      'Every square is gold.\n' + line + '\nScore: ' + score,
       'Next level', function () { ui.hideOverlay(); loadLevel(levelIndex + 1); }
     );
   }
@@ -129,13 +148,54 @@ var Game = (function () {
       'You had ' + board.squaresLeft() + ' square' + (board.squaresLeft() === 1 ? '' : 's') +
         ' left to turn.\nScore: ' + score,
       'Try this level again', function () { ui.hideOverlay(); loadLevel(levelIndex); },
-      'Start over', function () { ui.hideOverlay(); newGame(); }
+      'Back to the start', function () { ui.showTitle(); }
     );
   }
 
-  function newGame() {
+  function pause() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    selected = null;
+    Music.duck(true);
+    Sfx.pause();
+    ui.setBlur(true);
+    ui.showPause();
+  }
+
+  function resume() {
+    if (state !== 'paused') return;
+    state = 'playing';
+    Music.duck(false);
+    Sfx.resume();
+    ui.setBlur(false);
+    ui.hideOverlay();
+  }
+
+  function newGame(chosenMode) {
+    if (chosenMode) mode = chosenMode;
+    try { localStorage.setItem(CONFIG.storage.mode, mode); } catch (e) {}
+    ui.setBlur(false);
     score = 0;
     loadLevel(0);
+    Music.start();
+  }
+
+  /* The clock gets louder as it runs down: a colour change and a word on the
+     board at CONFIG.warnAt, then a tick every second from CONFIG.panicAt. */
+  function checkClockWarnings() {
+    if (!warnedWarn && clock <= CONFIG.warnAt) {
+      warnedWarn = true;
+      toast = { text: CONFIG.warnAt + ' seconds left', t: 0, life: 1.8 };
+      Sfx.warning();
+    }
+    if (!warnedPanic && clock <= CONFIG.panicAt) {
+      warnedPanic = true;
+      toast = { text: 'Last ' + CONFIG.panicAt + ' seconds', t: 0, life: 1.4 };
+    }
+    if (clock <= CONFIG.panicAt && clock > 0) {
+      var whole = Math.ceil(clock);
+      if (whole !== lastTick) { lastTick = whole; Sfx.tick(); }
+    }
   }
 
   /* ---------------------------------------------------------- moves */
@@ -148,6 +208,7 @@ var Game = (function () {
     if (a) { a.sdx = a.dx = bc - ac; a.sdy = a.dy = br - ar; }
     if (b) { b.sdx = b.dx = ac - bc; b.sdy = b.dy = ar - br; }
     pending = { a: i, b: j, reversed: !!reversed };
+    if (!reversed) lastSwap = [i, j];
     phase = 'swap';
     phaseTimer = CONFIG.swapTime;
     if (!reversed) Sfx.swap();
@@ -178,15 +239,58 @@ var Game = (function () {
     phaseTimer = CONFIG.clearTime;
   }
 
+  /* Where a charged fruit should appear: the square the player moved, if it
+     is in this run, otherwise the middle of the run. */
+  function pickAnchor(run) {
+    for (var k = 0; k < run.length; k++) {
+      if (lastSwap.indexOf(run[k]) !== -1) return run[k];
+    }
+    return run[Math.floor(run.length / 2)];
+  }
+
   function finishClear() {
     var multiplier = 1 + (cascade - 1) * CONFIG.score.cascadeStep;
     var gained = 0;
     var newGold = 0;
+    var cells = new Set();
+    clearing.cells.forEach(function (i) { cells.add(i); });
 
+    /* 1. A run of four or more leaves a charged fruit behind rather than
+          clearing that square: four gives one that clears its row and
+          column, five or more a golden melon that clears a whole kind. */
+    var promote = {};
+    clearing.runs.forEach(function (run) {
+      if (run.length < CONFIG.minMatch + 1) return;
+      var anchor = pickAnchor(run);
+      if (promote[anchor]) return;
+      promote[anchor] = run.length >= CONFIG.minMatch + 2 ? 'kind' : 'line';
+    });
+    Object.keys(promote).forEach(function (key) { cells.delete(parseInt(key, 10)); });
+
+    /* 2. Any charged fruit caught in this clear goes off, and what it takes
+          out can set off more - so work through a queue until it settles. */
+    var queue = [];
+    var fired = [];
+    cells.forEach(function (i) { queue.push(i); });
+    while (queue.length) {
+      var at = queue.pop();
+      var tile = board.tiles[at];
+      if (!tile || !tile.power) continue;
+      var kind = tile.power;
+      tile.power = null;                       // never fires twice
+      fired.push({ index: at, kind: kind, type: tile.type });
+      var extra = kind === 'line' ? board.lineCells(at) : board.cellsOfType(tile.type);
+      extra.forEach(function (j) {
+        if (promote[j]) return;                // leave a brand new charge alone
+        if (!cells.has(j)) { cells.add(j); queue.push(j); }
+      });
+    }
+
+    /* 3. Score the runs the player actually made. */
     clearing.runs.forEach(function (run) {
       var pts = CONFIG.score.perFruit * run.length;
-      if (run.length === 4) pts += CONFIG.score.bonus4;
-      if (run.length >= 5) pts += CONFIG.score.bonus5;
+      if (run.length === CONFIG.minMatch + 1) pts += CONFIG.score.bonus4;
+      if (run.length >= CONFIG.minMatch + 2) pts += CONFIG.score.bonus5;
       pts = Math.round(pts * multiplier);
       gained += pts;
       var mid = run[Math.floor(run.length / 2)];
@@ -194,7 +298,8 @@ var Game = (function () {
       popups.push({ x: p.x, y: p.y, text: '+' + pts, t: 0, life: 0.9 });
     });
 
-    clearing.cells.forEach(function (i) {
+    /* 4. Everything that was caught goes, and its square turns gold. */
+    cells.forEach(function (i) {
       var t = board.tiles[i];
       if (t) spawnBurst(i, t.type);
       board.tiles[i] = null;
@@ -204,7 +309,7 @@ var Game = (function () {
       }
     });
 
-    // Long matches spread the shine to the squares around them.
+    /* 5. Long matches spread the shine to the squares around them. */
     var splashed = 0;
     clearing.runs.forEach(function (run) {
       board.splash(run).forEach(function (i) {
@@ -225,14 +330,43 @@ var Game = (function () {
       }
     }
 
+    /* 6. Pay out and announce anything that went off. */
+    if (fired.length) {
+      gained += fired.length * CONFIG.score.powerFired;
+      fired.forEach(function (f) {
+        var p = cellCentre(f.index % board.cols, Math.floor(f.index / board.cols));
+        popups.push({
+          x: p.x, y: p.y - cell * 0.45,
+          text: f.kind === 'line' ? 'Row & column!' : FRUITS[f.type].name + ' sweep!',
+          t: 0, life: 1.2
+        });
+        if (f.kind === 'line') spawnBeam(f.index);
+      });
+      Sfx.power();
+    }
+
     if (newGold) {
       gained += newGold * CONFIG.score.perGold;
       Sfx.gold();
     }
     if (cascade > 1) {
-      var centre = cellCentre(board.cols / 2 - 0.5, 1);
+      // stack them down the board so a long chain stays readable
+      var centre = cellCentre(board.cols / 2 - 0.5, 1 + Math.min(4, cascade - 2));
       popups.push({ x: centre.x, y: centre.y, text: 'Cascade x' + cascade, t: 0, life: 1.1 });
     }
+
+    /* 7. Hand out the new charges. Their square turns gold too - the fruit
+          that was matched there did its job. */
+    Object.keys(promote).forEach(function (key) {
+      var i = parseInt(key, 10);
+      var t = board.tiles[i];
+      if (!t) return;
+      t.power = promote[key];
+      t.pop = 1;
+      if (board.active[i] && !board.gold[i]) { board.gold[i] = true; gained += CONFIG.score.perGold; }
+      spawnSparkle(i);
+    });
+    if (Object.keys(promote).length) Sfx.charge();
 
     score += gained;
     clearing = null;
@@ -280,6 +414,23 @@ var Game = (function () {
     }
   }
 
+  function spawnBeam(i) {
+    var c = i % board.cols, r = Math.floor(i / board.cols);
+    var mid = cellCentre(c, r);
+    for (var k = 0; k < 26; k++) {
+      var along = (Math.random() * 2 - 1) * cell * 4;
+      var horizontal = k % 2 === 0;
+      particles.push({
+        x: horizontal ? mid.x + along : mid.x,
+        y: horizontal ? mid.y : mid.y + along,
+        vx: horizontal ? (along > 0 ? 1 : -1) * cell * 3 : 0,
+        vy: horizontal ? 0 : (along > 0 ? 1 : -1) * cell * 3,
+        r: cell * 0.05,
+        color: '#fff0c0', t: 0, life: 0.35, float: true
+      });
+    }
+  }
+
   function spawnSparkle(i) {
     if (particles.length > 200) return;
     var p = cellCentre(i % board.cols, Math.floor(i / board.cols));
@@ -302,12 +453,19 @@ var Game = (function () {
     var i, t;
 
     if (state === 'playing') {
-      // The clock follows the wall, not the frame rate, so a slow device
-      // doesn't hand out extra time. Capped so a backgrounded tab coming
-      // back doesn't swallow the whole level at once.
-      clock -= Math.min(realDt, 0.5);
-      ui.setTime(Math.max(0, clock), clockMax);
-      if (clock <= 0) { clock = 0; lose(); }
+      // Time follows the wall, not the frame rate, so a slow device doesn't
+      // hand out extra. Capped so a backgrounded tab coming back doesn't
+      // swallow the whole level at once.
+      var step = Math.min(realDt, 0.5);
+      if (mode === 'free') {
+        elapsed += step;
+        ui.setTime(elapsed, 0, mode);
+      } else {
+        clock -= step;
+        ui.setTime(Math.max(0, clock), clockMax, mode);
+        checkClockWarnings();
+        if (clock <= 0) { clock = 0; lose(); }
+      }
     }
 
     if (board) {
@@ -373,7 +531,7 @@ var Game = (function () {
     for (i = particles.length - 1; i >= 0; i--) {
       var q = particles[i];
       q.t += dt;
-      q.vy += cell * 9 * dt;
+      if (!q.float) q.vy += cell * 9 * dt;
       q.x += q.vx * dt;
       q.y += q.vy * dt;
       if (q.t >= q.life) particles.splice(i, 1);
@@ -431,7 +589,7 @@ var Game = (function () {
   function drawTile(t) {
     var x = (t.c + t.dx) * cell + cell / 2;
     var y = (t.r + t.dy) * cell + cell / 2;
-    var r = cell * 0.37;
+    var r = cell * 0.40;
     var alpha = 1;
     var sx = 1, sy = 1;
 
@@ -450,7 +608,41 @@ var Game = (function () {
     ctx.globalAlpha = Math.max(0, alpha);
     ctx.translate(x, y);
     if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+    if (t.power) drawCharge(t, r);
     FruitArt.draw(ctx, FRUITS[t.type].id, 0, 0, r);
+    if (t.power === 'line') drawChargeRing(t, r);
+    ctx.restore();
+  }
+
+  /* A charged fruit glows; a golden melon sits in a halo. Drawn with the
+     canvas already moved to the fruit's centre. */
+  function drawCharge(t, r) {
+    var pulse = 0.5 + 0.5 * Math.sin(nowMs / 240 + t.c + t.r);
+    ctx.save();
+    ctx.globalAlpha = 0.45 + 0.4 * pulse;
+    var halo = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r * 1.5);
+    halo.addColorStop(0, t.power === 'kind' ? 'rgba(255,228,140,0.85)' : 'rgba(255,255,255,0.6)');
+    halo.addColorStop(0.55, t.power === 'kind' ? 'rgba(255,206,74,0.5)' : 'rgba(210,236,255,0.35)');
+    halo.addColorStop(1, 'rgba(255,214,90,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawChargeRing(t, r) {
+    var pulse = 0.5 + 0.5 * Math.sin(nowMs / 200 + t.c);
+    ctx.save();
+    ctx.rotate(nowMs / 900);
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.4 + 0.45 * pulse).toFixed(2) + ')';
+    ctx.lineWidth = r * 0.13;
+    ctx.lineCap = 'round';
+    for (var i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.0, i * Math.PI / 2 + 0.35, i * Math.PI / 2 + 1.0);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -466,12 +658,15 @@ var Game = (function () {
   }
 
   function draw(now) {
+    nowMs = now;
     var size = CONFIG.cols * cell;
     ctx.clearRect(0, 0, size, size);
 
+    // Only a wash, not a solid fill: the painting behind the page shows
+    // through the gaps between the squares.
     var bg = ctx.createLinearGradient(0, 0, size, size);
-    bg.addColorStop(0, '#54392a');
-    bg.addColorStop(1, '#3a2719');
+    bg.addColorStop(0, 'rgba(84, 57, 42, 0.62)');
+    bg.addColorStop(1, 'rgba(32, 21, 13, 0.78)');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, size, size);
 
@@ -639,6 +834,7 @@ var Game = (function () {
     var dt = Math.min(0.05, realDt);
     last = now;
     if (state === 'playing' || state === 'won' || state === 'lost') update(dt, realDt);
+    // 'paused' and 'menu' deliberately fall through to draw only
     draw(now);
     requestAnimationFrame(frame);
   }
@@ -649,7 +845,10 @@ var Game = (function () {
       ctx = canvas.getContext('2d');
       ui = uiHooks;
       canvas.tabIndex = 0;
-      loadBest();
+      try {
+        var saved = localStorage.getItem(CONFIG.storage.mode);
+        if (saved === 'free' || saved === 'timed') mode = saved;
+      } catch (e) {}
       resize();
       window.addEventListener('resize', resize);
       canvas.addEventListener('pointerdown', onDown);
@@ -657,12 +856,41 @@ var Game = (function () {
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
       canvas.addEventListener('keydown', onKey);
-      ui.setBest(best);
+      window.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' || ev.key === 'p' || ev.key === 'P') {
+          if (state === 'playing' || state === 'paused') {
+            ev.preventDefault();
+            if (state === 'playing') pause(); else resume();
+          }
+        }
+      });
+      ui.setBest(currentBest(), mode);
+      ui.setMode(mode);
+      ui.setPlayer(Players.currentName());
+      var first = levelTime(getLevel(0));
+      ui.setTime(first, first, mode);
       requestAnimationFrame(function (t) { last = t; frame(t); });
     },
 
     newGame: newGame,
     retryLevel: function () { loadLevel(levelIndex); },
+    getMode: function () { return mode; },
+    setMode: function (m) {
+      mode = (m === 'free') ? 'free' : 'timed';
+      try { localStorage.setItem(CONFIG.storage.mode, mode); } catch (e) {}
+      ui.setMode(mode);
+      ui.setBest(currentBest(), mode);
+      return mode;
+    },
+    goToMenu: function () { state = 'menu'; ui.setBlur(true); },
+    pause: pause,
+    resume: resume,
+    togglePause: function () {
+      if (state === 'playing') pause();
+      else if (state === 'paused') resume();
+    },
+    isPlaying: function () { return state === 'playing'; },
+    isPaused: function () { return state === 'paused'; },
 
     /* Handles for tools/screenshot.js and anything else that wants to drive
      * the game from outside. Not used by the game itself. */
@@ -671,7 +899,7 @@ var Game = (function () {
     },
     setClock: function (seconds) { clock = seconds; },
 
-    getBest: function () { return best; },
+    getBest: function () { return currentBest(); },
     getScore: function () { return score; }
   };
 })();

@@ -2,12 +2,13 @@
 
 A fruit-themed match-3 board game in the Jewel Quest mould. Swap two fruit
 side by side to line up three or more. The fruit pops, and the squares
-underneath turn to gold. Turn **every** square on the board gold before the
-clock runs out and the level is yours.
+underneath turn to gold. Turn **every** square on the board gold and the
+level is yours.
 
-Plain HTML, CSS and JavaScript. No build step, no frameworks, no images, no
-sound files — the fruit is drawn with canvas paths and the sound effects are
-synthesised in the browser. Open `index.html` and it runs.
+Plain HTML, CSS and JavaScript. No build step, no frameworks, no sound
+files — the fruit is drawn with canvas paths, the music and effects are
+synthesised in the browser, and the only image is a background painted by a
+script in `tools/`. Open `index.html` and it runs.
 
 ## Playing it
 
@@ -28,25 +29,40 @@ house wifi):
 | Arrow keys | Move the cursor (click the board once first) |
 | Space / Enter | Pick up a fruit, then pick the neighbour to swap with |
 | H | Show a move |
+| Esc or P | Pause |
 
 A move that makes no match slides back and costs you nothing but time.
 If the board runs out of moves it reshuffles itself.
+
+### Two ways to play
+
+- **Timed game** — a clock per level. Run out and the level ends; you can
+  try it again or go back to the start. Whatever is left on the clock when
+  you finish turns into points.
+- **Free play** — no clock, nothing to lose. The timer counts up instead so
+  you can see how long a board took. Clearing a level is worth a flat bonus.
+
+Scores for the two are kept apart, because a run with no clock is not the
+same achievement.
 
 ## The rules
 
 - Three or more of a kind in a row or column clears them.
 - Every square a cleared fruit was sitting on turns gold. Gold squares stay
-  gold — the fruit keeps falling on top of them.
-- **The polish rule.** Longer matches shine the squares around the run too,
+  gold — fruit keeps falling on top of them.
+- **The polish rule.** Longer matches shine the squares around them too,
   without clearing the fruit there:
   - three in a row — one square further along the line, at each end
   - four in a row — every square touching the run
   - five or more — everything touching the run, corners included
   This is what lets you aim at the last few dull squares instead of waiting
   for a match to happen to land on them.
+- **Charged fruit.** A run of four leaves one fruit behind with a ring round
+  it; match it and it clears its whole row and column. A run of five or more
+  leaves a golden melon, which clears every fruit of its kind on the board.
+  Set one off inside another's blast and the whole chain goes up.
 - Cascades count. Each follow-on match in the same chain is worth 50% more
   than the one before.
-- Clear the level and the time left on the clock turns into points.
 
 ## Scoring
 
@@ -56,24 +72,42 @@ If the board runs out of moves it reshuffles itself.
 | Each square turned gold | 25 |
 | Four in a row | +150 |
 | Five or more | +400 |
+| Setting off a charged fruit | +250 |
 | Cascade | x1.5, x2, x2.5 … |
-| Time left when the level is cleared | 10 a second |
+| Time left when a timed level is cleared | 10 a second |
+| Clearing a level in free play | 400 |
 
-Your best score is kept in the browser's local storage, as is the sound
-setting. Nothing is sent anywhere; there is no server.
+## Players and scores
+
+The title screen keeps a list of players and a best score for each, split
+between timed and free play, along with the furthest level reached. It all
+lives in the browser's local storage on that machine — there is no server
+and nothing leaves the computer.
+
+## Sound
+
+Music and sound effects have separate switches, on the title screen and in
+the pause panel. The music is a jazz trio — electric piano, upright bass and
+brushes — played live by `js/music.js` rather than loaded from a file. It
+works through an eight bar progression and makes small random choices each
+time round, so it never repeats exactly. It ducks while the game is paused.
 
 ## Layout
 
     index.html              the page
     css/style.css           HUD, overlays, layout
+    img/dock.jpg            the background, painted by the script below
     js/config.js            tuning numbers, the fruit list, the level shapes
-    js/audio.js             synthesised sound effects
+    js/audio.js             the audio bus and the sound effects
+    js/music.js             the jazz trio
+    js/players.js           players and their best scores
     js/fruit.js             the fruit, drawn with canvas paths
     js/board.js             the grid: matches, gravity, legal moves
     js/game.js              turn flow, scoring, input, rendering
-    js/main.js              wires the page to the game
+    js/main.js              the page: HUD, panels, buttons
     tools/check-levels.js   proves every level can actually be finished
     tools/screenshot.js     plays the game in a headless browser, saves pictures
+    tools/paint-background.py  paints img/dock.jpg
 
 ## Levels
 
@@ -94,23 +128,35 @@ Rule 1 is easy to break by accident. Run the checker after editing a shape:
     node tools/check-levels.js
 
 It plays every level several times over, picking a sensible move each turn,
-and reports how many moves a decent player needs. Each level's clock is set
-to roughly three and a half times the median solve.
+and reports how many moves a decent player needs. Each clock is set to
+roughly five times the median solve.
 
 To look at the game without opening a browser yourself:
 
     npm install puppeteer-core
     node tools/screenshot.js shots
 
+## The background
+
+`img/dock.jpg` is not a photograph — it is painted in code, so it can be
+changed and re-rendered rather than hunted down and licensed:
+
+    pip install cairocffi pillow
+    python3 tools/paint-background.py img/dock.jpg
+
+The sky, the sun's path on the water, the planks and the crates are all
+separate functions in that script, so any part of the scene can be adjusted
+on its own.
+
 ## Ideas for later
 
-- A level-select screen and a saved "furthest level reached"
-- Power-ups earned from five-in-a-row
-- A relaxed mode with no clock
+- A level-select screen
+- A relaxed mode with no clock and no shuffle limit
+- More board shapes, and a shape editor
 - A packaged build for itch.io (the whole thing is already static files,
   so it is close to a zip-and-upload)
 
 ## Credits
 
-Game design and all code written by Claude (Anthropic), directed by
-Randolph J Johnson.
+Game design, artwork, music and all code written by Claude (Anthropic),
+directed by Randolph J Johnson.
