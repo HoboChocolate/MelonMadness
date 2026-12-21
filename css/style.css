@@ -28,6 +28,17 @@ html {
   background: var(--bg-2) url("../img/harbour.jpg") center center / cover no-repeat;
 }
 
+/* Each stage has its own place. js/game.js puts the class on <html> when
+   the level crosses into it, behind the level-cleared panel. */
+html.scene-harbour { background-image: url("../img/harbour.jpg"); }
+html.scene-jungle { background-image: url("../img/jungle.jpg"); }
+/* Pinned left and top so the Earth stays in the picture when a wide
+   window crops the painting. */
+html.scene-space {
+  background-image: url("../img/space.jpg");
+  background-position: left top;
+}
+
 body {
   display: flex;
   justify-content: center;
@@ -40,7 +51,74 @@ body {
   );
 }
 
+/* Space is already dark and the jungle floor is already deep in shade, so
+   each place gets as much scrim as it needs and no more. */
+html.scene-space body {
+  background: linear-gradient(
+    180deg,
+    rgba(6, 8, 16, 0.30) 0%,
+    rgba(6, 8, 16, 0.16) 36%,
+    rgba(6, 8, 16, 0.34) 64%,
+    rgba(4, 6, 12, 0.66) 100%
+  );
+}
+
+html.scene-jungle body {
+  background: linear-gradient(
+    180deg,
+    rgba(8, 18, 10, 0.56) 0%,
+    rgba(8, 18, 10, 0.30) 34%,
+    rgba(8, 16, 10, 0.44) 64%,
+    rgba(5, 12, 7, 0.76) 100%
+  );
+}
+
+/* The monkey hangs from the top edge, behind everything the player uses.
+   On a wide window he has the margin beside the board to himself; on a
+   phone the board fills the width, so he is smaller and the HUD below
+   carries its own shade to stay readable over him. */
+#monkey {
+  position: fixed;
+  top: 0;
+  right: env(safe-area-inset-right, 0);
+  height: clamp(96px, 17vh, 160px);
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.9;
+  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.45));
+}
+
+@media (min-width: 820px) {
+  #monkey {
+    height: clamp(200px, 32vh, 310px);
+    opacity: 1;
+  }
+}
+
+#monkey img {
+  display: block;
+  height: 100%;
+  width: auto;
+}
+
+#monkey[hidden] { display: none; }
+
+/* A soft shade under the top of the page, so the score and the clock stay
+   legible whatever the painting - or the monkey - is doing behind them. */
+#app::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 150px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(6, 10, 8, 0.72) 0%, rgba(6, 10, 8, 0.4) 46%, rgba(6, 10, 8, 0) 100%);
+}
+
 #app {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 720px;
   padding: env(safe-area-inset-top) 10px env(safe-area-inset-bottom);
@@ -53,6 +131,7 @@ body {
 /* ---------- HUD ---------- */
 
 #hud {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;

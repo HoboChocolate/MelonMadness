@@ -40,6 +40,35 @@ var Music = (function () {
   /* A probability, scaled by how showy the player is feeling. */
   function busy(p) { return Math.min(0.9, p * FEEL.busy); }
 
+  /* One band per place. These are the three settings auditioned with
+     tools/render-music.js - 'easy', 'forward' and 'showoff' - so anything
+     tried out there can be pasted straight in here. */
+  var STAGE_FEELS = {
+    harbour: { bpm: 72, swing: 0.66, busy: 0.45, bass: 0.24, piano: 1.15, brush: 0.85, melody: 0.09 },
+    jungle:  { bpm: 82, swing: 0.62, busy: 1.35, bass: 0.34, piano: 0.90, brush: 0.90, melody: 0.10 },
+    space:   { bpm: 90, swing: 0.60, busy: 2.00, bass: 0.27, piano: 0.95, brush: 1.10, melody: 0.18 }
+  };
+  var stageId = null;
+  var stageSwap = null;
+
+  /* Move to another place's band. Notes are scheduled a little way ahead,
+     so the band dips for half a second, changes feel, and comes back up.
+     That reads as one set ending and the next starting, rather than as a
+     tempo glitch halfway through a bar. */
+  function setStage(id) {
+    var next = STAGE_FEELS[id];
+    if (!next || id === stageId) return;
+    stageId = id;
+    if (!running || !out) { setFeel(next); return; }
+    var t = AudioBus.ctx().currentTime;
+    out.gain.cancelScheduledValues(t);
+    out.gain.setValueAtTime(out.gain.value, t);
+    out.gain.linearRampToValueAtTime(0.0001, t + 0.55);
+    out.gain.linearRampToValueAtTime(VOLUME, t + 2.1);
+    clearTimeout(stageSwap);
+    stageSwap = setTimeout(function () { setFeel(next); }, 620);
+  }
+
   /* Eight bars: a ii-V-I, then a turn around to the relative minor.
      keys  - the chord under the player's right hand
      bass  - the root the bass walks away from */
@@ -480,6 +509,10 @@ var Music = (function () {
        audition moods; pass nothing to read the current settings. */
     setFeel: setFeel,
     feel: function () { return FEEL; },
+
+    /* The band follows the player from place to place. */
+    setStage: setStage,
+    stage: function () { return stageId; },
 
     /* Lay down whole bars with no real-time scheduler, for
        tools/render-music.js. Returns the time the last bar ends. */

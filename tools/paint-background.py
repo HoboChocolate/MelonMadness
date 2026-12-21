@@ -49,6 +49,13 @@ def rgb(h):
     return np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)], dtype=np.float32)
 
 
+def mix(c1, c2, t):
+    """Blend two hex colours; returns a hex string so it can be passed on."""
+    a, b = rgb(c1), rgb(c2)
+    v = a + (b - a) * float(t)
+    return '#%02x%02x%02x' % tuple(int(max(0, min(1, x)) * 255) for x in v)
+
+
 def jitter_rgb(colour, amount=0.08):
     c = rgb(colour) if isinstance(colour, str) else colour.copy()
     c = c * (1 + RNG.uniform(-amount, amount))
@@ -99,11 +106,22 @@ def sample(pool, h, w, stretch=1.0):
 
 # ------------------------------------------------------------- lighting
 
+VIEW = np.array([0.0, 0.0, 1.0], np.float32)
+
 KEY = unit(np.array([-0.40, -0.50, 0.77], np.float32))   # front, upper left
 BACK = unit(np.array([0.06, -0.58, -0.81], np.float32))  # the low sun, behind
-VIEW = np.array([0.0, 0.0, 1.0], np.float32)
 HALF = unit(KEY + VIEW)
 SUN = rgb('#ffcf96')
+
+
+def set_light(key, back, sun):
+    """Each scene is lit differently: a low sun behind the crates, midday
+    coming down through a canopy, or one hard star out in the dark."""
+    global KEY, BACK, HALF, SUN
+    KEY = unit(np.array(key, np.float32))
+    BACK = unit(np.array(back, np.float32))
+    HALF = unit(KEY + VIEW)
+    SUN = rgb(sun)
 
 
 def light(nx, ny, nz, colour, gloss, rim, shininess, ambient=0.30):
@@ -169,7 +187,7 @@ def shadow_blob(layer, cx, cy, rx, ry, strength=0.55):
 # --------------------------------------------------------------- produce
 
 def shade_piece(d, colour, squash=1.0, taper=0.0, bump=0.35, fine=0.5,
-                gloss=0.5, rim=0.95, shininess=46, pattern=None):
+                gloss=0.5, rim=0.95, shininess=46, pattern=None, ambient=0.30):
     """One piece of produce, shaded per pixel over a bumped surface."""
     lin = np.linspace(-1, 1, d, dtype=np.float32)
     xx, yy = np.meshgrid(lin, lin)
@@ -197,9 +215,9 @@ def shade_piece(d, colour, squash=1.0, taper=0.0, bump=0.35, fine=0.5,
         height = height + pits * 1.2
         base = base * (0.95 + 0.10 * pits)[..., None]
     elif pattern == 'melon':
-        stripe = np.sin(np.arctan2(xs, np.maximum(nz, 1e-3)) * 5.0 + mottle * 2.2)
-        band = np.clip(stripe * 1.8, -1, 1) * 0.5 + 0.5
-        base = base * (0.46 + 0.78 * band)[..., None]
+        stripe = np.sin(np.arctan2(xs, np.maximum(nz, 1e-3)) * 5.0 + mottle * 3.4)
+        band = np.clip(stripe * 1.5, -1, 1) * 0.5 + 0.5
+        base = base * (0.54 + 0.68 * band)[..., None]
     elif pattern == 'berry':
         bloom = np.clip(0.55 - rr, 0, 1) * 0.5
         base = base * (1 - bloom * 0.5)[..., None] + np.array([0.72, 0.76, 0.86], np.float32) * bloom[..., None] * 0.5
@@ -220,7 +238,7 @@ def shade_piece(d, colour, squash=1.0, taper=0.0, bump=0.35, fine=0.5,
     length = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
     nx, ny, nz2 = nx / length, ny / length, nz / length
 
-    out = light(nx, ny, nz2, base, gloss, rim, shininess)
+    out = light(nx, ny, nz2, base, gloss, rim, shininess, ambient)
     # a piece has to read as a separate object in a heap of its own kind,
     # so the edge turns down sharply
     out = out * (0.42 + 0.58 * np.clip(nz, 0, 1) ** 0.4)[..., None]
@@ -243,6 +261,9 @@ def stalk(layer, cx, cy, r, green='#2c4a1c'):
     col = rgb(green) * (0.55 + 0.7 * shade)[..., None]
     col = col + SUN * (shade ** 3 * 0.22)[..., None]
     layer.over(cx - d / 2, cy - r * 0.74 - d / 2, np.clip(col, 0, 1), alpha)
+
+
+AMBIENT = 0.30          # scenes with no bounced light turn this down
 
 
 def piece(layer, kind, x, y, r):
@@ -607,9 +628,7 @@ def grade(img):
     return Image.fromarray(np.clip(arr + noise, 0, 255).astype(np.uint8))
 
 
-def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else 'img/harbour.jpg'
-
+def paint_harbour(out):
     print('sky and sea...', flush=True)
     bg = paint_backdrop().filter(ImageFilter.GaussianBlur(9))
     print('far crates...', flush=True)
@@ -622,7 +641,432 @@ def main():
     img = bg
     for part in (far, mid, near):
         img = Image.alpha_composite(img, part)
+    return img
 
+
+# ================================================================= jungle
+
+def leaf_patch(d, colour, lean=0.0, veins=True):
+    """One leaf: a pointed blade, curved across its width so it catches the
+    light down one side, with a midrib and ribs cut into the surface."""
+    lin = np.linspace(-1, 1, d, dtype=np.float32)
+    xx, yy = np.meshgrid(lin, lin)
+
+    # pointed at both ends, widest in the middle
+    width = np.cos(yy * math.pi / 2) ** 0.7
+    inside = np.abs(xx) <= np.maximum(width, 1e-3)
+    alpha = np.clip((np.maximum(width, 0) - np.abs(xx)) * d * 0.5, 0, 1)
+
+    # the blade folds along the midrib
+    across = np.clip(xx / np.maximum(width, 1e-3), -1, 1)
+    nz = np.sqrt(np.clip(1 - across * across * 0.55, 0, 1))
+    nx = across * 0.75
+    ny = np.full_like(nx, lean * 0.25)
+
+    height = sample(POOL, d, d) * 0.3 + sample(FINE, d, d) * 0.25
+    base = np.repeat(np.repeat(rgb(colour).reshape(1, 1, 3), d, 0), d, 1)
+    base = base * (0.84 + 0.32 * sample(POOL, d, d))[..., None]
+
+    if veins:
+        rib = np.exp(-(across * across) / 0.004)
+        side = np.abs(np.sin(yy * 9.0 + across * 2.2))
+        height = height - rib * 1.1 - (1 - side) * 0.25
+        base = base * (1 - rib * 0.28)[..., None]
+
+    gy, gx = np.gradient(height)
+    k = 2.2
+    nx = nx - gx * k
+    ny = ny - gy * k
+    length = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
+    out = light(nx / length, ny / length, nz / length, base,
+                gloss=0.3, rim=0.8, shininess=24, ambient=0.34)
+    return np.clip(out, 0, 1.5), alpha * inside
+
+
+def put_leaf(layer, x, y, size, angle, colour, long=2.1):
+    d = int(max(8, size))
+    rgbp, a = leaf_patch(d, colour, lean=math.sin(angle))
+    img = Image.fromarray(
+        np.dstack([np.clip(rgbp, 0, 1) * 255, np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
+    img = img.resize((int(d / long), d), Image.BILINEAR).rotate(
+        math.degrees(angle), resample=Image.BICUBIC, expand=True)
+    arr = np.asarray(img).astype(np.float32) / 255.0
+    layer.over(x - arr.shape[1] / 2, y - arr.shape[0] / 2, arr[..., :3], arr[..., 3])
+
+
+def frond(layer, x, y, size, angle, colour):
+    """A spray of leaves from one point, like a fern or a palm."""
+    for i in range(7):
+        a = angle + (i - 3) * 0.26 + random.uniform(-0.05, 0.05)
+        reach = size * (0.75 + 0.35 * math.cos((i - 3) * 0.4))
+        put_leaf(layer, x + math.cos(a) * reach * 0.5, y + math.sin(a) * reach * 0.5,
+                 int(reach), a + math.pi / 2, colour)
+
+
+def trunk(layer, x, top, bottom, width, colour='#4a3524'):
+    h = int(bottom - top)
+    w = int(width)
+    if h < 4 or w < 3:
+        return
+    bark = sample(POOL, h, w, stretch=0.1)
+    fine = sample(FINE, h, w, stretch=0.05)
+    ridges = np.sin(bark * 8 + fine * 3) * 0.5 + 0.5
+    base = rgb(colour) * (0.55 + 0.75 * ridges)[..., None]
+    lin = np.linspace(-1, 1, w, dtype=np.float32)[None, :]
+    nz = np.sqrt(np.clip(1 - lin * lin, 0, 1))
+    nx = np.repeat(lin, h, 0)
+    gy, gx = np.gradient(ridges)
+    nxx = nx - gx * 2.0
+    nyy = -gy * 2.0
+    nzz = np.repeat(nz, h, 0)
+    length = np.sqrt(nxx ** 2 + nyy ** 2 + nzz ** 2) + 1e-6
+    out = light(nxx / length, nyy / length, nzz / length, base,
+                gloss=0.05, rim=0.5, shininess=12, ambient=0.3)
+    alpha = np.clip(np.repeat((1 - np.abs(lin) ** 8), h, 0) * 6, 0, 1)
+    layer.over(x - w / 2, top, np.clip(out, 0, 1.4), alpha)
+
+
+def jungle_canopy():
+    layer = Layer()
+    # a wall of leaves across the top, thinning as it comes down
+    for i in range(240):
+        t = random.random()
+        x = random.uniform(-80, W + 80)
+        y = random.uniform(-60, H * 0.55) * (0.4 + 0.6 * t)
+        size = random.uniform(90, 340) * (0.7 + 0.5 * t)
+        shade = random.uniform(0, 1)
+        colour = mix('#164a19', '#9bd855', shade ** 1.4)
+        put_leaf(layer, x, y, int(size), random.uniform(0, math.pi * 2), colour,
+                 long=random.uniform(1.5, 3.4))
+    return layer
+
+
+def jungle_mid():
+    layer = Layer()
+    for x, wdt in [(W * 0.08, 150), (W * 0.62, 118), (W * 0.95, 170)]:
+        trunk(layer, x, -40, H * 0.72, wdt)
+    for i in range(70):
+        x = random.uniform(-60, W + 60)
+        y = random.uniform(H * 0.2, H * 0.62)
+        frond(layer, x, y, random.uniform(150, 280),
+              random.uniform(-0.6, 0.6) + (0 if random.random() < 0.5 else math.pi),
+              mix('#215f24', '#7ec845', random.random() * 0.8))
+    return layer
+
+
+def jungle_floor():
+    layer = Layer()
+    top = int(H * 0.50)
+    rows = H - top
+
+    # earth, darker where it disappears under the trees and brighter towards
+    # the front, with a soft top edge so there is no line across the picture
+    g = sample(POOL, rows, W, stretch=3.0)
+    litter = sample(FINE, rows, W, stretch=1.2)
+    base = rgb('#2a1d0f') + (rgb('#7a6330') - rgb('#2a1d0f')) * (0.25 + 0.75 * g)[..., None]
+    base = base * (0.7 + 0.5 * litter)[..., None]
+    depth = np.linspace(0.3, 1.1, rows, dtype=np.float32)[:, None, None]
+    fade = np.clip(np.linspace(0, 1, rows, dtype=np.float32) * 5, 0, 1)[:, None]
+    layer.over(0, top, np.clip(base * depth, 0, 1), fade * np.ones((rows, W), np.float32))
+
+    # fallen leaves across the join, so the floor grows out of the trees
+    for i in range(90):
+        y = top + abs(random.gauss(0, rows * 0.35))
+        if y > H + 60:
+            continue
+        put_leaf(layer, random.uniform(-60, W + 60), y,
+                 int(random.uniform(70, 190)), random.uniform(0, math.tau),
+                 mix('#2c3f16', '#6b6b22', random.random()))
+
+    # melons heaped at the sides and along the bottom, where the board
+    # will not cover them
+    heaps = [(W * 0.03, H * 0.70, 0.85), (W * 0.99, H * 0.73, 0.9),
+             (W * 0.12, H * 0.93, 1.2), (W * 0.9, H * 0.96, 1.25),
+             (W * 0.52, H * 1.02, 1.1)]
+    pieces = []
+    for cx, cy, scale in heaps:
+        for i in range(18):
+            a = random.uniform(0, math.tau)
+            rr = random.uniform(0, 1) ** 0.55
+            px = cx + math.cos(a) * rr * 230 * scale
+            py = cy + math.sin(a) * rr * 80 * scale - (1 - rr) * 70 * scale
+            pieces.append((py, px, random.uniform(40, 88) * scale, 'melon'))
+    for i in range(16):
+        pieces.append((random.uniform(H * 0.6, H * 1.0),
+                       random.uniform(0, W),
+                       random.uniform(22, 44),
+                       random.choice(['apple', 'orange', 'lemon', 'strawberry'])))
+    pieces.sort(key=lambda p: p[0])
+    for py, px, pr, kind in pieces:
+        piece(layer, kind, px, py, pr)
+    return layer
+
+
+def jungle_front():
+    layer = Layer()
+    for i in range(26):
+        edge = random.choice([-0.05, 1.05])
+        put_leaf(layer, W * edge + random.uniform(-180, 180),
+                 random.uniform(-100, H * 1.05), int(random.uniform(360, 620)),
+                 random.uniform(0, math.tau),
+                 mix('#15420f', '#4f9a2c', random.random() * 0.6))
+    return layer
+
+
+def jungle_light():
+    """Shafts of sun coming down through the leaves."""
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+    ctx = cairo.Context(surface)
+    for i in range(9):
+        x = random.uniform(-W * 0.1, W * 1.1)
+        wdt = random.uniform(70, 230)
+        ctx.save()
+        ctx.move_to(x, -50)
+        ctx.line_to(x + wdt, -50)
+        ctx.line_to(x + wdt * 2.4 + 240, H + 50)
+        ctx.line_to(x + wdt * 1.4 + 60, H + 50)
+        ctx.close_path()
+        ctx.set_source(_lin(0, 0, 0, H, [
+            (0.0, '#fff6cf', 0.30), (0.45, '#ffeab0', 0.13), (1.0, '#ffe39a', 0.0)]))
+        ctx.fill()
+        ctx.restore()
+    surface.flush()
+    stride = surface.get_stride()
+    data = np.frombuffer(bytes(surface.get_data()), dtype=np.uint8)
+    arr = data.reshape(H, stride // 4, 4)[:, :W, :].astype(np.float32)
+    b, g, r, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
+    scale = np.where(a > 0, 255.0 / np.maximum(a, 1e-6), 0.0)
+    out = np.dstack([np.clip(r * scale, 0, 255), np.clip(g * scale, 0, 255),
+                     np.clip(b * scale, 0, 255), a]).astype(np.uint8)
+    return Image.fromarray(out, 'RGBA').filter(ImageFilter.GaussianBlur(46))
+
+
+def paint_jungle(out):
+    global AMBIENT
+    set_light([-0.3, -0.74, 0.6], [0.08, -0.92, -0.38], '#fff0b4')
+    AMBIENT = 0.42          # a jungle floor is full of bounced green light
+
+    print('canopy...', flush=True)
+    grad = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    top, bottom = rgb('#cfe79a'), rgb('#123d14')
+    base = np.empty((H, W, 3), np.float32)
+    base[:] = top + (bottom - top) * grad
+    sky = Image.fromarray(np.dstack([
+        np.clip(base, 0, 1) * 255,
+        np.full((H, W), 255, np.float32)]).astype(np.uint8), 'RGBA')
+
+    canopy = jungle_canopy().to_pil().filter(ImageFilter.GaussianBlur(7))
+    print('trees...', flush=True)
+    mid = jungle_mid().to_pil().filter(ImageFilter.GaussianBlur(3.5))
+    print('melons...', flush=True)
+    floor = jungle_floor().to_pil().filter(ImageFilter.GaussianBlur(0.6))
+    print('leaves up close...', flush=True)
+    front = jungle_front().to_pil().filter(ImageFilter.GaussianBlur(9))
+
+    img = sky
+    for part in (canopy, mid, floor, front, jungle_light()):
+        img = Image.alpha_composite(img, part)
+    return img
+
+
+# ================================================================== space
+
+def world_texture(tw=640, th=320):
+    """A plausible world: land where a noise field rises above sea level,
+    with ice at the poles, shallows round the coasts and a separate sheet
+    of cloud. Returns (surface colours, cloud amount)."""
+    rng = np.random.default_rng(4242)
+    land = np.zeros((th, tw), np.float32)
+    amp, total, freq = 1.0, 0.0, 3
+    for octave in range(6):
+        size = max(2, int(freq))
+        small = rng.random((size, max(2, size * 2))).astype(np.float32)
+        up = Image.fromarray((small * 255).astype(np.uint8)).resize((tw, th), Image.BICUBIC)
+        land += amp * (np.asarray(up, dtype=np.float32) / 255.0)
+        total += amp
+        amp *= 0.52
+        freq *= 2
+    land /= total
+
+    lat = np.linspace(-1, 1, th, dtype=np.float32)[:, None]
+    land = land - np.abs(lat) * 0.12          # a little less land at the poles
+
+    sea = land < 0.5
+    deep = np.clip((0.5 - land) * 5, 0, 1)
+    colour = np.zeros((th, tw, 3), np.float32)
+    colour[...] = rgb('#2f7fbf')
+    colour[sea] = (rgb('#0d3a7a') * deep[sea][:, None]
+                   + rgb('#2a86c8') * (1 - deep[sea])[:, None])
+
+    green = np.clip((land - 0.5) * 6, 0, 1)
+    ground = (rgb('#4a7a35') * (1 - green)[..., None] + rgb('#7a6a38') * green[..., None])
+    colour = np.where(sea[..., None], colour, ground)
+
+    ice = np.clip((np.abs(lat) - 0.78) * 7, 0, 1)
+    colour = colour * (1 - ice[..., None]) + rgb('#eef4ff') * ice[..., None]
+
+    cloud = np.zeros((th, tw), np.float32)
+    amp, total, freq = 1.0, 0.0, 4
+    for octave in range(5):
+        size = max(2, int(freq))
+        small = rng.random((size, max(2, size * 2))).astype(np.float32)
+        up = Image.fromarray((small * 255).astype(np.uint8)).resize((tw, th), Image.BICUBIC)
+        cloud += amp * (np.asarray(up, dtype=np.float32) / 255.0)
+        total += amp
+        amp *= 0.5
+        freq *= 2
+    cloud = np.clip((cloud / total - 0.54) * 3.1, 0, 1)
+    # cloud gathers in bands, the way weather does
+    cloud = cloud * (0.45 + 0.55 * np.abs(np.cos(lat * math.pi * 2.1)))
+    return colour, cloud
+
+
+def earth(layer, cx, cy, radius):
+    d = int(radius * 2)
+    lin = np.linspace(-1, 1, d, dtype=np.float32)
+    xx, yy = np.meshgrid(lin, lin)
+    rr = xx * xx + yy * yy
+    nz = np.sqrt(np.clip(1 - rr, 0, 1))
+    alpha = np.clip((1 - np.sqrt(np.clip(rr, 0, 4))) * d * 0.5, 0, 1)
+
+    surface, cloud = world_texture()
+    th, tw = cloud.shape
+
+    # spin the globe a little so the Atlantic is not always facing us
+    lon = np.arctan2(xx, np.maximum(nz, 1e-5)) + 0.7
+    lat = np.arcsin(np.clip(yy, -1, 1))
+    u = np.clip(((lon / math.pi + 1) * 0.5 % 1.0) * (tw - 1), 0, tw - 1).astype(np.int32)
+    v = np.clip((lat / (math.pi / 2) + 1) * 0.5 * (th - 1), 0, th - 1).astype(np.int32)
+
+    base = surface[v, u]
+    cl = cloud[v, u]
+    base = (base * (1 - cl * 0.8)[..., None]
+            + np.array([1.0, 1.0, 1.0], np.float32) * (cl * 0.8)[..., None])
+
+    out = light(xx, yy, nz, base, gloss=0.06, rim=0.3, shininess=18, ambient=0.14)
+
+    # the air: a thin bright edge, strongest where the sun is
+    limb = np.clip((np.sqrt(np.clip(rr, 0, 4)) - 0.86) * 7, 0, 1) * np.clip(1 - rr, 0, 1) ** 0.2
+    facing = np.clip(xx * 0.46 + yy * -0.44 + nz * 0.77, 0, 1)
+    out = out + rgb('#7fc4ff') * (limb * facing * 0.9)[..., None]
+
+    layer.over(cx - radius, cy - radius, np.clip(out, 0, 1.6), alpha)
+
+    # and the glow of the atmosphere just outside the disc
+    halo = int(radius * 2.5)
+    lin2 = np.linspace(-1, 1, halo, dtype=np.float32)
+    hx, hy = np.meshgrid(lin2, lin2)
+    hr = np.sqrt(hx * hx + hy * hy)
+    ring = np.clip(1 - np.abs(hr - 0.8) * 7, 0, 1) ** 2
+    face = np.clip(hx * 0.46 + hy * -0.44 + 0.5, 0, 1)
+    glow = np.zeros((halo, halo, 3), np.float32)
+    glow[...] = rgb('#5aa8ff')
+    layer.over(cx - halo / 2, cy - halo / 2, glow, ring * face * 0.4)
+
+
+def starfield():
+    """The void, a smear of nebula, and a lot of stars."""
+    base = np.zeros((H, W, 3), np.float32)
+    base[...] = rgb('#05060f')
+
+    neb = sample(POOL, H, W, stretch=1.6)
+    neb2 = sample(POOL, H, W, stretch=0.7)
+    base = base + rgb('#2a1b4a') * (np.clip(neb - 0.45, 0, 1) ** 1.5 * 1.5)[..., None]
+    base = base + rgb('#123a4a') * (np.clip(neb2 - 0.55, 0, 1) ** 1.5 * 1.2)[..., None]
+
+    rng = np.random.default_rng(99)
+    for count, size, bright in [(2600, 0.6, 0.45), (520, 1.1, 0.8), (90, 1.9, 1.0)]:
+        xs = rng.integers(0, W, count)
+        ys = rng.integers(0, H, count)
+        for i in range(count):
+            x, y = int(xs[i]), int(ys[i])
+            v = bright * rng.uniform(0.4, 1.0)
+            base[y, x] += v
+            if x > 0: base[y, x - 1] += v * 0.3
+            if x < W - 1: base[y, x + 1] += v * 0.3
+            if y > 0: base[y - 1, x] += v * 0.3
+            if y < H - 1: base[y + 1, x] += v * 0.3
+            if size > 1:
+                for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    xi, yi = min(max(x + dx, 0), W - 1), min(max(y + dy, 0), H - 1)
+                    base[yi, xi] += v * 0.14
+
+    # a handful of brighter stars get a cross flare
+    for i in range(14):
+        x = int(rng.integers(40, W - 40))
+        y = int(rng.integers(40, H - 40))
+        reach = int(rng.integers(14, 42))
+        for k in range(-reach, reach + 1):
+            fade = (1 - abs(k) / reach) ** 2 * 0.7
+            base[y, max(0, min(W - 1, x + k))] += fade
+            base[max(0, min(H - 1, y + k)), x] += fade
+
+    img = np.dstack([np.clip(base, 0, 1) * 255,
+                     np.full((H, W), 255, np.float32)]).astype(np.uint8)
+    return Image.fromarray(img, 'RGBA')
+
+
+def floating_fruit(count, lo, hi, edges=False):
+    layer = Layer()
+    kinds = ['melon', 'apple', 'orange', 'lemon', 'strawberry', 'berry', 'grape']
+    pieces = []
+    for i in range(count):
+        if edges:
+            x = random.choice([random.uniform(-80, W * 0.16), random.uniform(W * 0.84, W + 80)])
+            y = random.uniform(H * 0.35, H * 1.05)
+        else:
+            x = random.uniform(-40, W + 40)
+            y = random.uniform(0, H * 1.02)
+        pieces.append((y, x, random.uniform(lo, hi), random.choice(kinds)))
+    pieces.sort(key=lambda p: p[2])
+    for py, px, pr, kind in pieces:
+        if kind == 'grape':
+            cluster(layer, 'grape', px, py, pr * 1.2)
+        else:
+            piece(layer, kind, px, py, pr)
+    return layer
+
+
+def paint_space(out):
+    global AMBIENT
+    set_light([0.46, -0.44, 0.77], [-0.2, -0.3, -0.93], '#ffffff')
+    AMBIENT = 0.06          # nothing out here to bounce light back
+
+    print('the void...', flush=True)
+    void = starfield()
+
+    print('earth...', flush=True)
+    globe = Layer()
+    earth(globe, W * 0.17, H * 0.13, W * 0.42)
+    world = globe.to_pil().filter(ImageFilter.GaussianBlur(1.1))
+
+    print('far fruit...', flush=True)
+    far = floating_fruit(34, 12, 26).to_pil().filter(ImageFilter.GaussianBlur(3.5))
+    print('drifting fruit...', flush=True)
+    mid = floating_fruit(17, 40, 78).to_pil().filter(ImageFilter.GaussianBlur(0.6))
+    print('close fruit...', flush=True)
+    near = floating_fruit(4, 110, 175, edges=True).to_pil().filter(ImageFilter.GaussianBlur(10))
+
+    img = void
+    for part in (world, far, mid, near):
+        img = Image.alpha_composite(img, part)
+    return img
+
+
+SCENES = {
+    'harbour': paint_harbour,
+    'jungle': paint_jungle,
+    'space': paint_space,
+}
+
+
+def main():
+    scene = sys.argv[1] if len(sys.argv) > 1 else 'harbour'
+    if scene not in SCENES:
+        print('scenes: ' + ', '.join(sorted(SCENES)), file=sys.stderr)
+        sys.exit(1)
+    out = sys.argv[2] if len(sys.argv) > 2 else ('img/%s.jpg' % scene)
+    img = SCENES[scene](out)
     grade(signature(img)).save(out, 'JPEG', quality=86, optimize=True, progressive=True)
     print('wrote %s  %dx%d' % (out, W, H))
 

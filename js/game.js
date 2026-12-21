@@ -12,6 +12,7 @@ var Game = (function () {
   var score = 0;
   var clock = 0, clockMax = 0, elapsed = 0;
   var mode = 'timed';                 // 'timed' or 'free'
+  var stage = null;                   // which of CONFIG's STAGES we are in
   var warnedWarn = false, warnedPanic = false, lastTick = -1;
 
   var state = 'menu';     // menu | playing | won | lost
@@ -81,6 +82,15 @@ var Game = (function () {
   function loadLevel(n) {
     levelIndex = n;
     level = getLevel(n);
+
+    // Somewhere new? Change the place and the band together.
+    var nextStage = getStage(n + 1);
+    if (!stage || nextStage.id !== stage.id) {
+      stage = nextStage;
+      Music.setStage(stage.id);
+      ui.setStage(stage);
+    }
+
     board = new Board(level);
     clockMax = levelTime(level);
     clock = clockMax;
@@ -130,9 +140,12 @@ var Game = (function () {
     saveBest();
     refreshHud();
     Sfx.win();
+    var ahead = getStage(levelIndex + 2);
+    var heading = (stage && ahead.id !== stage.id)
+      ? '\nNext: ' + ahead.name + ' - ' + ahead.blurb : '';
     ui.showOverlay(
       'Level ' + (levelIndex + 1) + ' cleared',
-      'Every square is gold.\n' + line + '\nScore: ' + score,
+      'Every square is gold.\n' + line + '\nScore: ' + score + heading,
       'Next level', function () { ui.hideOverlay(); loadLevel(levelIndex + 1); }
     );
   }
@@ -349,6 +362,9 @@ var Game = (function () {
       gained += newGold * CONFIG.score.perGold;
       Sfx.gold();
     }
+
+    // Anyone watching from the canopy enjoys a big one.
+    if (fired.length || cascade > 1 || newGold >= 6 || Object.keys(promote).length) ui.cheer();
     if (cascade > 1) {
       // stack them down the board so a long chain stays readable
       var centre = cellCentre(board.cols / 2 - 0.5, 1 + Math.min(4, cascade - 2));
@@ -911,9 +927,11 @@ var Game = (function () {
     /* Handles for tools/screenshot.js and anything else that wants to drive
      * the game from outside. Not used by the game itself. */
     peek: function () {
-      return { board: board, state: state, phase: phase, score: score, level: levelIndex + 1 };
+      return { board: board, state: state, phase: phase, score: score,
+               level: levelIndex + 1, stage: stage ? stage.id : null };
     },
     setClock: function (seconds) { clock = seconds; },
+    goToLevel: function (n) { loadLevel(n); },
 
     getBest: function () { return currentBest(); },
     getScore: function () { return score; }

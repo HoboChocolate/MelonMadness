@@ -157,6 +157,50 @@
 
   /* ---------------------------------------------------- the ui object */
 
+  /* ---------------------------------------------------------- the monkey
+
+     Three pictures of the same monkey, swapped over. He blinks on his own
+     every few seconds and grins when something good happens on the board;
+     he only appears while the jungle stage is in play. */
+
+  var monkey = document.getElementById('monkey');
+  var monkeyImg = monkey ? monkey.querySelector('img') : null;
+  var monkeyTimer = null;
+  var grinUntil = 0;
+
+  ['idle', 'blink', 'grin'].forEach(function (name) {
+    var pre = new Image();
+    pre.src = 'img/monkey-' + name + '.png';
+  });
+
+  function monkeyFace(name) {
+    if (monkeyImg) monkeyImg.src = 'img/monkey-' + name + '.png';
+  }
+
+  function monkeyBlink() {
+    clearTimeout(monkeyTimer);
+    if (!monkey || monkey.hidden) return;
+    monkeyTimer = setTimeout(function () {
+      if (Date.now() > grinUntil) {
+        monkeyFace('blink');
+        setTimeout(function () {
+          if (Date.now() > grinUntil) monkeyFace('idle');
+        }, 150);
+      }
+      monkeyBlink();
+    }, 2800 + Math.random() * 4600);
+  }
+
+  /* Fetch the next place's painting while the player is still in this one,
+     so the change happens without a blank moment. */
+  function preloadNext(id) {
+    var order = STAGES.map(function (st) { return st.id; });
+    var next = order[order.indexOf(id) + 1];
+    if (!next) return;
+    var pre = new Image();
+    pre.src = 'img/' + next + '.jpg';
+  }
+
   var ui = {
     setScore: function (v) { el.score.textContent = v.toLocaleString(); },
 
@@ -193,6 +237,30 @@
 
     setBlur: function (on) { el.canvas.classList.toggle('blurred', !!on); },
 
+    /* A new place: swap the painting behind the page, and bring the monkey
+       out or put him away. The music changes at the same moment, from
+       js/game.js. */
+    setStage: function (stage) {
+      document.documentElement.className = 'scene-' + stage.id;
+      if (monkey) {
+        var here = stage.id === 'jungle';
+        monkey.hidden = !here;
+        clearTimeout(monkeyTimer);
+        if (here) { grinUntil = 0; monkeyFace('idle'); monkeyBlink(); }
+      }
+      preloadNext(stage.id);
+    },
+
+    /* Something went well on the board. */
+    cheer: function () {
+      if (!monkey || monkey.hidden) return;
+      grinUntil = Date.now() + 1100;
+      monkeyFace('grin');
+      setTimeout(function () {
+        if (Date.now() >= grinUntil) monkeyFace('idle');
+      }, 1150);
+    },
+
     showOverlay: function (title, body, btnText, onBtn, btn2Text, onBtn2, extra) {
       el.title.textContent = title;
       el.body.textContent = body || '';
@@ -225,6 +293,9 @@
 
   function showTitle() {
     Game.goToMenu();
+    // back to where the game starts, whatever place we quit from
+    ui.setStage(STAGES[0]);
+    Music.setStage(STAGES[0].id);
     var extra = document.createDocumentFragment();
 
     var who = node('div', 'prow');
@@ -388,6 +459,10 @@
   });
 
   Game.init(el.canvas, ui);
+
+  // A handle for tools/check-stages.js, the same way the engine exposes
+  // peek() and setClock(). The game itself never reads it.
+  window.__ui = ui;
   ui.setBlur(true);
   showTitle();
 })();

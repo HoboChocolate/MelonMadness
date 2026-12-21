@@ -122,7 +122,10 @@ can be measured rather than guessed at.
 
     index.html              the page
     css/style.css           HUD, overlays, layout
-    img/harbour.jpg         the background, painted by the script below
+    img/harbour.jpg         levels 1-3, painted by the script below
+    img/jungle.jpg          levels 4-7
+    img/space.jpg           levels 8-10
+    img/monkey-*.png        the monkey, watching / blinking / grinning
     js/config.js            tuning numbers, the fruit list, the level shapes
     js/audio.js             the audio bus and the sound effects
     js/music.js             the jazz trio
@@ -133,7 +136,9 @@ can be measured rather than guessed at.
     js/main.js              the page: HUD, panels, buttons
     tools/check-levels.js   proves every level can actually be finished
     tools/screenshot.js     plays the game in a headless browser, saves pictures
-    tools/paint-background.py  paints img/harbour.jpg
+    tools/paint-background.py  paints the three backgrounds
+    tools/paint-monkey.py   paints the monkey's three faces
+    tools/check-stages.js   checks the places and the bands change together
     tools/render-music.js   renders the music to a WAV, with mood presets
     tools/desktop/          menu entry, launcher and icon for Linux
     tools/check-powers.js   drives a browser through the life of a charged fruit
@@ -169,20 +174,71 @@ To look at the game without opening a browser yourself:
     npm install puppeteer-core
     node tools/screenshot.js shots
 
-## The background
+## Three places
 
-`img/harbour.jpg` is not a photograph — it is painted in code, so it can be
-changed and re-rendered rather than hunted down and licensed:
+The game moves you on as you go. Every few levels the place and the band
+change together, so arriving somewhere new feels like getting somewhere
+rather than like a shuffle:
+
+| Levels | Place        | Band      | What it sounds like                 |
+| ------ | ------------ | --------- | ----------------------------------- |
+| 1–3    | The Harbour  | `easy`    | 72bpm, deep swing, plenty of space  |
+| 4–7    | The Jungle   | `forward` | 82bpm, busier, the bass pushing on  |
+| 8–10   | Orbit        | `showoff` | 90bpm, the band off the leash       |
+
+The levels carry on past the hand-built ten, and the places come round
+again with them, so level 11 is back at the harbour. The table lives in
+`STAGES` in `js/config.js` and the three band settings in `STAGE_FEELS` in
+`js/music.js` — they are the same three presets `tools/render-music.js`
+auditions, so anything tried out there can be pasted straight across.
+
+The band does not change gear mid-bar. Notes are scheduled a little way
+ahead, so it dips for half a second, changes feel, and comes back up over
+the next two — which reads as one set finishing and the next starting. The
+swap happens behind the level-cleared panel, so the painting changes at the
+same moment and neither is caught in the act.
+
+### The monkey
+
+There is a monkey in the jungle canopy, and only in the jungle. He is three
+pictures of the same monkey — watching, blinking, grinning — swapped over by
+`js/main.js`. He blinks by himself every few seconds, and grins for a second
+when something good happens on the board: a charged fruit going off, a
+cascade, a big turn of gold, or a new charge earned.
+
+He is a picture laid over the page rather than part of the painting, because
+the painting is cropped to fit whatever window the game is in and nothing in
+it can be relied on to stay where it was put. On a wide window he has the
+margin beside the board to himself; on a phone he peeks in at the top corner
+and the HUD carries its own shade so the numbers stay readable over him.
+
+    python3 tools/paint-monkey.py          # writes img/monkey-*.png
+
+## The backgrounds
+
+The three paintings are not photographs — they are painted in code, so they
+can be changed and re-rendered rather than hunted down and licensed:
 
     pip install cairocffi pillow numpy
-    python3 tools/paint-background.py img/harbour.jpg
+    python3 tools/paint-background.py harbour img/harbour.jpg
+    python3 tools/paint-background.py jungle  img/jungle.jpg
+    python3 tools/paint-background.py space   img/space.jpg
 
-The scene is built in four layers — water and ship, far crates, main
-crates, nearest crate — and each is blurred by a different amount before
-they are stacked. That is where the depth of field comes from: the water
-soft, the middle sharp, the near edge soft again. The sky, the sun's path
-on the water, the boards and each kind of produce are separate functions,
-so any part of the scene can be changed on its own.
+All three share the same machinery: a shader that lights a lump of fruit
+from a given direction, a layer stack, and a blur per layer. That last part
+is where the depth of field comes from — soft far away, sharp in the middle,
+soft again at the near edge. `set_light()` is what makes them different
+places: a low sun behind the crates, midday coming down through a canopy,
+one hard star out in the dark.
+
+- **harbour** — water and ship, far crates, main crates, nearest crate.
+- **jungle** — canopy, trunks and fronds, the floor with its melon heaps and
+  leaf litter, big leaves close to the lens, and shafts of sun over the lot.
+  The heaps sit at the edges and along the bottom, where the board will not
+  cover them.
+- **space** — a starfield with a little nebula in it, the Earth built from a
+  noise height field (sea, land, ice, weather) and lit on one side, and fruit
+  drifting at three different distances.
 
 ## Ideas for later
 

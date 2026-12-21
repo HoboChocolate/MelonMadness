@@ -168,6 +168,29 @@ var LEVELS = [
  * times the median solve - enough room to think, still short enough to feel
  * the pressure. Free play ignores them entirely. Levels past the handcrafted
  * set reuse a shape with a tighter clock and, later on, one more fruit. */
+/* Three places, three bands. The scene and the music change together at a
+   level boundary, so arriving somewhere new feels like progress rather
+   than a shuffle. Scene art: tools/paint-background.py <id>. */
+var STAGES = [
+  { id: 'harbour', name: 'The Harbour', from: 1, to: 3,
+    blurb: 'crates on the dock, sun going down' },
+  { id: 'jungle', name: 'The Jungle', from: 4, to: 7,
+    blurb: 'melons on the forest floor' },
+  { id: 'space', name: 'Orbit', from: 8, to: 10,
+    blurb: 'fruit adrift, Earth over your shoulder' }
+];
+
+/* Takes a level number counting from one, the way the HUD shows it. The
+   levels carry on past the ten that are hand-built, so the places come
+   round again with them. */
+function getStage(levelNumber) {
+  var n = ((levelNumber - 1) % LEVELS.length + LEVELS.length) % LEVELS.length + 1;
+  for (var si = 0; si < STAGES.length; si++) {
+    if (n >= STAGES[si].from && n <= STAGES[si].to) return STAGES[si];
+  }
+  return STAGES[STAGES.length - 1];
+}
+
 function getLevel(n) {
   if (n < LEVELS.length) {
     return LEVELS[n];
