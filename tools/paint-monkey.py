@@ -13,11 +13,15 @@ The three are the same monkey with a different face:
 The game swaps between them.  Run:  python3 tools/paint-monkey.py
 """
 
+import io
 import math
 import os
-import cairocffi as cairo
 
-SCALE = 2                     # drawn at twice the size it is shown at
+import cairocffi as cairo
+from PIL import Image
+
+SCALE = 2                     # drawn big for clean curves...
+SAVE = 2.0 / 3.0              # ...and saved at the size it is actually shown
 W, H = 420 * SCALE, 460 * SCALE
 
 FUR_DARK = (0x3f / 255, 0x27 / 255, 0x16 / 255)
@@ -280,8 +284,14 @@ def main():
         ctx = cairo.Context(surface)
         draw_monkey(ctx, face)
         path = os.path.join(out_dir, 'monkey-%s.png' % face)
-        surface.write_to_png(path)
-        print('wrote %s  %dx%d' % (path, W, H))
+        buf = io.BytesIO()
+        surface.write_to_png(buf)
+        buf.seek(0)
+        img = Image.open(buf)
+        img = img.resize((int(W * SAVE), int(H * SAVE)), Image.LANCZOS)
+        img.save(path, optimize=True)
+        print('wrote %s  %dx%d  %dkB'
+              % (path, img.width, img.height, os.path.getsize(path) / 1024))
 
 
 if __name__ == '__main__':
