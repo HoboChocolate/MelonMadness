@@ -568,6 +568,26 @@ def near_crates():
     return layer
 
 
+def signature(img):
+    """A small maker's mark in the corner of the artwork itself, for when the
+    picture is used away from the game. In the game the page shows its own."""
+    from PIL import ImageDraw, ImageFont
+    draw = ImageDraw.Draw(img, 'RGBA')
+    text = 'hobochocolate.com'
+    size = 26
+    try:
+        font = ImageFont.truetype(
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', size)
+    except Exception:
+        font = ImageFont.load_default()
+    box = draw.textbbox((0, 0), text, font=font)
+    tw, th = box[2] - box[0], box[3] - box[1]
+    x, y = W - tw - 34, H - th - 40
+    draw.text((x + 1, y + 1), text, font=font, fill=(0, 0, 0, 110))
+    draw.text((x, y), text, font=font, fill=(255, 236, 200, 92))
+    return img
+
+
 def grade(img):
     img = img.convert('RGB')
     arr = np.asarray(img).astype(np.float32)
@@ -603,7 +623,7 @@ def main():
     for part in (far, mid, near):
         img = Image.alpha_composite(img, part)
 
-    grade(img).save(out, 'JPEG', quality=86, optimize=True, progressive=True)
+    grade(signature(img)).save(out, 'JPEG', quality=86, optimize=True, progressive=True)
     print('wrote %s  %dx%d' % (out, W, H))
 
 

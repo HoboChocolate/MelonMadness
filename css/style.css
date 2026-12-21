@@ -458,6 +458,17 @@ body {
 }
 #best { white-space: nowrap; }
 
+/* The maker's mark. Small on purpose - it should be findable, not loud. */
+#mark {
+  white-space: nowrap;
+  color: var(--gold);
+  opacity: 0.5;
+  text-decoration: none;
+  letter-spacing: 0.07em;
+  font-size: 11px;
+}
+#mark:hover, #mark:focus { opacity: 1; text-decoration: underline; }
+
 @media (max-width: 420px) {
   #hud { padding: 8px 10px 6px; }
   #foot { font-size: 11px; }
