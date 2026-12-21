@@ -361,6 +361,14 @@ var Game = (function () {
       var i = parseInt(key, 10);
       var t = board.tiles[i];
       if (!t) return;
+      // beginClear marked this one for clearing along with the rest of its
+      // run, and it is staying instead. Put it back to normal: a tile left
+      // in the clearing state is drawn at zero size and is skipped by
+      // findMatches, so it would sit there invisible and unmatchable.
+      t.state = 'idle';
+      t.t = 0;
+      t.dx = 0;
+      t.dy = 0;
       t.power = promote[key];
       t.pop = 1;
       if (board.active[i] && !board.gold[i]) { board.gold[i] = true; gained += CONFIG.score.perGold; }
@@ -376,6 +384,14 @@ var Game = (function () {
   }
 
   function settle() {
+    // Once everything has landed nothing should still be mid-pop. If
+    // anything is, put it back rather than leave an invisible square that
+    // can never be matched.
+    for (var k = 0; k < board.tiles.length; k++) {
+      var stuck = board.tiles[k];
+      if (stuck && stuck.state === 'clearing') { stuck.state = 'idle'; stuck.t = 0; }
+    }
+
     var result = board.findMatches();
     if (result.cells.size > 0) {
       beginClear(result);
