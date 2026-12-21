@@ -25,7 +25,7 @@ html, body {
    body carries a scrim over it so the board and the HUD stay readable
    whatever is going on behind them. */
 html {
-  background: var(--bg-2) url("../img/dock.jpg") center center / cover no-repeat;
+  background: var(--bg-2) url("../img/harbour.jpg") center center / cover no-repeat;
 }
 
 body {

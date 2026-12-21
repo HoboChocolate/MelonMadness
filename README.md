@@ -96,7 +96,7 @@ time round, so it never repeats exactly. It ducks while the game is paused.
 
     index.html              the page
     css/style.css           HUD, overlays, layout
-    img/dock.jpg            the background, painted by the script below
+    img/harbour.jpg         the background, painted by the script below
     js/config.js            tuning numbers, the fruit list, the level shapes
     js/audio.js             the audio bus and the sound effects
     js/music.js             the jazz trio
@@ -107,7 +107,8 @@ time round, so it never repeats exactly. It ducks while the game is paused.
     js/main.js              the page: HUD, panels, buttons
     tools/check-levels.js   proves every level can actually be finished
     tools/screenshot.js     plays the game in a headless browser, saves pictures
-    tools/paint-background.py  paints img/dock.jpg
+    tools/paint-background.py  paints img/harbour.jpg
+    tools/check-powers.js   drives a browser through the life of a charged fruit
 
 ## Levels
 
@@ -127,6 +128,10 @@ Rule 1 is easy to break by accident. Run the checker after editing a shape:
 
     node tools/check-levels.js
 
+And after touching anything to do with clearing or power-ups:
+
+    node tools/check-powers.js
+
 It plays every level several times over, picking a sensible move each turn,
 and reports how many moves a decent player needs. Each clock is set to
 roughly five times the median solve.
@@ -138,15 +143,18 @@ To look at the game without opening a browser yourself:
 
 ## The background
 
-`img/dock.jpg` is not a photograph — it is painted in code, so it can be
+`img/harbour.jpg` is not a photograph — it is painted in code, so it can be
 changed and re-rendered rather than hunted down and licensed:
 
-    pip install cairocffi pillow
-    python3 tools/paint-background.py img/dock.jpg
+    pip install cairocffi pillow numpy
+    python3 tools/paint-background.py img/harbour.jpg
 
-The sky, the sun's path on the water, the planks and the crates are all
-separate functions in that script, so any part of the scene can be adjusted
-on its own.
+The scene is built in four layers — water and ship, far crates, main
+crates, nearest crate — and each is blurred by a different amount before
+they are stacked. That is where the depth of field comes from: the water
+soft, the middle sharp, the near edge soft again. The sky, the sun's path
+on the water, the boards and each kind of produce are separate functions,
+so any part of the scene can be changed on its own.
 
 ## Ideas for later
 
