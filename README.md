@@ -10,6 +10,8 @@ files — the fruit is drawn with canvas paths, the music and effects are
 synthesised in the browser, and the only image is a background painted by a
 script in `tools/`. Open `index.html` and it runs.
 
+Live at **[hobochocolate.com/melon-madness](https://hobochocolate.com/melon-madness)**.
+
 ## Playing it
 
 Open `index.html` in a browser. That is the whole install.
@@ -163,6 +165,14 @@ so any part of the scene can be changed on its own.
 - More board shapes, and a shape editor
 - A packaged build for itch.io (the whole thing is already static files,
   so it is close to a zip-and-upload)
+
+## On the site
+
+The playable copy at hobochocolate.com is these same files, copied as they
+are — there is nothing to compile. After a change here, run the sync script
+in the site's repo and commit what it copies:
+
+    bash play-builds/melon-madness/sync.sh ~/MelonMadness
 
 ## Credits
 
