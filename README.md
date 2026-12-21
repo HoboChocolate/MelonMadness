@@ -1,6 +1,6 @@
 # Melon Madness
 
-A fruit-themed match-3 board game in the Jewel Quest mould. Swap two fruit
+A fruit-themed match-3 board game where the board itself is the goal. Swap two fruit
 side by side to line up three or more. The fruit pops, and the squares
 underneath turn to gold. Turn **every** square on the board gold and the
 level is yours.
@@ -173,6 +173,10 @@ are — there is nothing to compile. After a change here, run the sync script
 in the site's repo and commit what it copies:
 
     bash play-builds/melon-madness/sync.sh ~/MelonMadness
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). Do what you like with it.
 
 ## Credits
 
