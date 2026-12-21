@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Melon Madness
+GenericName=Match-3 game
+Comment=Match three fruit and turn every square on the board to gold
+Exec=__LAUNCH__
+TryExec=__LAUNCH__
+Icon=melon-madness
+Terminal=false
+Categories=Game;LogicGame;
+Keywords=match3;puzzle;fruit;melon;match three;
+StartupNotify=true
+StartupWMClass=melon-madness
+Actions=AppWindow;
+
+[Desktop Action AppWindow]
+Name=Open in its own window
+Exec=__LAUNCH__ --app

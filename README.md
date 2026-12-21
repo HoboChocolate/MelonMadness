@@ -88,11 +88,35 @@ and nothing leaves the computer.
 
 ## Sound
 
-Music and sound effects have separate switches, on the title screen and in
-the pause panel. The music is a jazz trio — electric piano, upright bass and
+Music and effects have their own volume sliders, under **Sound** on the
+title screen and in the pause panel. Tap a fruit to mute that side; both
+the levels and the mutes are remembered. The music is a jazz trio — electric piano, upright bass and
 brushes — played live by `js/music.js` rather than loaded from a file. It
 works through an eight bar progression and makes small random choices each
 time round, so it never repeats exactly. It ducks while the game is paused.
+
+The bass is the voice doing the work. It is written a bar at a time rather
+than a beat at a time, because a walking line has to know where it is going
+before it sets off: root on one, chord tones through the middle, and beat
+four leaning a semitone into whatever the next bar starts on. On top of that
+the player is allowed to show off — ghost notes, passing eighths, a triplet
+into the change, the odd double stop, and a four note run at the end of every
+cycle. The tone is a plucked double bass rather than a synth: the string
+stretches sharp for a moment when it is plucked, there is a bite that dies
+long before the note does, the body rings at about 110Hz, and a finger leaves
+noise on the way off.
+
+The whole band's feel sits in one object at the top of `js/music.js` —
+tempo, swing, how loud the bass is, how busy the bassist is, the piano and
+brush levels. To hear a change without launching the game:
+
+    npm install puppeteer-core
+    node tools/render-music.js 20 preview.wav            # as it ships
+    node tools/render-music.js 20 busier.wav showoff     # a mood
+
+It renders through an OfflineAudioContext, writes a WAV, and reports peak,
+RMS and how much of the mix is down in the bass, so a change to the low end
+can be measured rather than guessed at.
 
 ## Layout
 
@@ -110,6 +134,8 @@ time round, so it never repeats exactly. It ducks while the game is paused.
     tools/check-levels.js   proves every level can actually be finished
     tools/screenshot.js     plays the game in a headless browser, saves pictures
     tools/paint-background.py  paints img/harbour.jpg
+    tools/render-music.js   renders the music to a WAV, with mood presets
+    tools/desktop/          menu entry, launcher and icon for Linux
     tools/check-powers.js   drives a browser through the life of a charged fruit
 
 ## Levels
@@ -165,6 +191,23 @@ so any part of the scene can be changed on its own.
 - More board shapes, and a shape editor
 - A packaged build for itch.io (the whole thing is already static files,
   so it is close to a zip-and-upload)
+
+## A launcher on the desktop
+
+To put it in the applications menu on Linux, with its own icon:
+
+    bash tools/desktop/install.sh
+
+Everything goes under `~/.local/share`, so it needs no root. The entry
+points at wherever this folder currently sits, so run it again if you move
+the game. Right-click the menu entry for **Open in its own window** to play
+without tabs and an address bar around it, if you have a Chromium-based
+browser. To take it back out:
+
+    bash tools/desktop/install.sh --uninstall
+
+The icon is drawn, not exported. `python3 tools/desktop/make-icon.py`
+redraws it at every size a desktop asks for.
 
 ## On the site
 

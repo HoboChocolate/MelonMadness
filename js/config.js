@@ -33,6 +33,8 @@ var CONFIG = {
     bestFree: 'melonmadness.best.free',
     sound: 'melonmadness.sound',
     music: 'melonmadness.music',
+    soundVol: 'melonmadness.sound.vol',
+    musicVol: 'melonmadness.music.vol',
     mode: 'melonmadness.mode',
     players: 'melonmadness.players',
     player: 'melonmadness.player'

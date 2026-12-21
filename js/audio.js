@@ -12,6 +12,32 @@ var AudioBus = (function () {
   var musicGain = null;
   var verb = null;          // a cheap delay-based warmth, shared by both
 
+  var SFX_BASE = 1.0;       // what each channel sits at when turned fully up
+  var MUSIC_BASE = 0.85;
+  var sfxVolume = 0.8;
+  var musicVolume = 0.7;
+
+  function stored(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw === null) return fallback;
+      var v = parseFloat(raw);
+      return (isNaN(v) || v < 0 || v > 1) ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+
+  sfxVolume = stored(CONFIG.storage.soundVol, 0.8);
+  musicVolume = stored(CONFIG.storage.musicVol, 0.7);
+
+  function apply() {
+    if (sfxGain) sfxGain.gain.value = SFX_BASE * sfxVolume;
+    if (musicGain) musicGain.gain.value = MUSIC_BASE * musicVolume;
+  }
+
+  function remember(key, v) {
+    try { localStorage.setItem(key, String(v)); } catch (e) {}
+  }
+
   function build() {
     var Ctor = window.AudioContext || window.webkitAudioContext;
     if (!Ctor) return false;
@@ -40,14 +66,13 @@ var AudioBus = (function () {
     verb = delay;
 
     sfxGain = actx.createGain();
-    sfxGain.gain.value = 1;
     sfxGain.connect(master);
     sfxGain.connect(verb);
 
     musicGain = actx.createGain();
-    musicGain.gain.value = 0.85;
     musicGain.connect(master);
     musicGain.connect(verb);
+    apply();
     return true;
   }
 
@@ -62,7 +87,24 @@ var AudioBus = (function () {
     ctx: function () { return actx; },
     sfx: function () { return sfxGain; },
     music: function () { return musicGain; },
-    now: function () { return actx ? actx.currentTime : 0; }
+    now: function () { return actx ? actx.currentTime : 0; },
+
+    /* Volumes are 0 to 1 and survive a reload. Kept here rather than in the
+       two modules so one slider can't fight the other. */
+    getSfxVolume: function () { return sfxVolume; },
+    getMusicVolume: function () { return musicVolume; },
+    setSfxVolume: function (v) {
+      sfxVolume = Math.max(0, Math.min(1, v));
+      remember(CONFIG.storage.soundVol, sfxVolume);
+      apply();
+      return sfxVolume;
+    },
+    setMusicVolume: function (v) {
+      musicVolume = Math.max(0, Math.min(1, v));
+      remember(CONFIG.storage.musicVol, musicVolume);
+      apply();
+      return musicVolume;
+    }
   };
 })();
 

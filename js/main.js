@@ -53,18 +53,74 @@
     return b;
   }
 
-  function audioToggles(onChange) {
-    var row = node('div', 'prow');
-    var music = miniButton(Music.isOn() ? 'Music on' : 'Music off', function () {
-      Music.toggle();
-      onChange();
-    }, Music.isOn() ? 'on' : 'off');
-    var sfx = miniButton(Sfx.isOn() ? 'Effects on' : 'Effects off', function () {
-      Sfx.toggle();
-      onChange();
-    }, Sfx.isOn() ? 'on' : 'off');
-    row.appendChild(music);
-    row.appendChild(sfx);
+  /* The game's own fruit, drawn small for the menus. Same artwork as the
+     board, so the panels belong to the same game as the thing behind them. */
+  function fruitIcon(id, size) {
+    var canvas = document.createElement('canvas');
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+    canvas.style.width = size + 'px';
+    canvas.style.height = size + 'px';
+    canvas.className = 'fruiticon';
+    var g = canvas.getContext('2d');
+    g.scale(dpr, dpr);
+    FruitArt.draw(g, id, size / 2, size / 2, size * 0.37);
+    return canvas;
+  }
+
+  function fruitStrip() {
+    var strip = node('div', 'fruitstrip');
+    FRUITS.forEach(function (f) { strip.appendChild(fruitIcon(f.id, 30)); });
+    return strip;
+  }
+
+  /* One channel: a fruit that mutes it, a slider, and the level. */
+  function volumeRow(spec) {
+    var row = node('div', 'vrow');
+
+    var button = node('button', 'vrow__icon');
+    button.type = 'button';
+    button.title = 'Mute or unmute the ' + spec.label.toLowerCase();
+    button.appendChild(fruitIcon(spec.fruit, 34));
+
+    var label = node('span', 'vrow__label', spec.label);
+    var slider = node('input', 'vrow__slider');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '5';
+    slider.setAttribute('aria-label', spec.label + ' volume');
+    var pct = node('span', 'vrow__pct');
+
+    function paint() {
+      var on = spec.isOn();
+      var value = Math.round(spec.get() * 100);
+      row.classList.toggle('off', !on);
+      slider.value = String(value);
+      slider.disabled = !on;
+      pct.textContent = on ? value + '%' : 'off';
+      button.setAttribute('aria-pressed', on ? 'false' : 'true');
+    }
+
+    button.addEventListener('click', function () {
+      Sfx.unlock();
+      spec.toggle();
+      paint();
+    });
+
+    slider.addEventListener('input', function () {
+      Sfx.unlock();
+      spec.set(parseInt(slider.value, 10) / 100);
+      paint();
+      if (spec.preview) spec.preview();
+    });
+
+    row.appendChild(button);
+    row.appendChild(label);
+    row.appendChild(slider);
+    row.appendChild(pct);
+    paint();
     return row;
   }
 
@@ -172,17 +228,19 @@
     var extra = document.createDocumentFragment();
 
     var who = node('div', 'prow');
+    who.appendChild(fruitIcon('watermelon', 26));
     var label = node('span', 'pwho', 'Playing as ');
     var strong = node('b', null, playerName || Players.currentName());
     label.appendChild(strong);
     who.appendChild(label);
     who.appendChild(miniButton('Change player', showPlayers));
+    who.appendChild(miniButton('Sound', function () { showSettings(showTitle); }));
     extra.appendChild(who);
 
     var table = scoreTable();
     if (table) extra.appendChild(table);
 
-    extra.appendChild(audioToggles(showTitle));
+    extra.appendChild(fruitStrip());
 
     ui.showOverlay(
       'Melon Madness',
@@ -252,9 +310,52 @@
     setTimeout(function () { input.focus(); }, 50);
   }
 
+  function showSettings(back) {
+    var extra = document.createDocumentFragment();
+
+    extra.appendChild(volumeRow({
+      label: 'Music',
+      fruit: 'grapes',
+      isOn: function () { return Music.isOn(); },
+      get: function () { return AudioBus.getMusicVolume(); },
+      set: function (v) { AudioBus.setMusicVolume(v); },
+      toggle: function () { Music.toggle(); }
+    }));
+
+    var lastBlip = 0;
+    extra.appendChild(volumeRow({
+      label: 'Effects',
+      fruit: 'strawberry',
+      isOn: function () { return Sfx.isOn(); },
+      get: function () { return AudioBus.getSfxVolume(); },
+      set: function (v) { AudioBus.setSfxVolume(v); },
+      toggle: function () { Sfx.toggle(); },
+      preview: function () {
+        // a blip at the new level, so the slider means something
+        var now = Date.now();
+        if (now - lastBlip < 140) return;
+        lastBlip = now;
+        Sfx.select();
+      }
+    }));
+
+    ui.showOverlay(
+      'Sound',
+      'Tap a fruit to mute that side. Both are remembered.',
+      'Back',
+      back,
+      null, null,
+      extra
+    );
+  }
+
   function showPause() {
     var extra = document.createDocumentFragment();
-    extra.appendChild(audioToggles(showPause));
+    var tools = node('div', 'prow');
+    tools.appendChild(miniButton('Sound', function () {
+      showSettings(showPause);
+    }));
+    extra.appendChild(tools);
     ui.showOverlay(
       'Paused',
       'Take your time.',
